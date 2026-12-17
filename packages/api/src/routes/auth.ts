@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { HostJWTPayload, UserRole } from '@forumkit/types';
 import { authenticate } from '../middleware/auth';
 import { signSessionToken } from '../lib/session';
+import { resolveMediaUrl } from '../lib/attachment-url';
 
 export async function authRoutes(app: FastifyInstance): Promise<void> {
   /**
@@ -24,24 +25,34 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       }
       const payload = rawPayload as HostJWTPayload;
 
-      type UserRow = { id: string; role: string; banned_at: Date | null };
+      type UserRow = {
+        id: string;
+        role: string;
+        banned_at: Date | null;
+        display_name: string;
+        avatar_url: string | null;
+      };
 
-      // Upsert user from JWT claims
+      // Upsert from JWT claims. The name syncs only until the user edits it,
+      // and an empty claim never overwrites an existing name.
       const user = await request.server.db<UserRow[]>`
         INSERT INTO users (external_id, forum_id, display_name, email, role)
         VALUES (
           ${payload.sub},
           ${payload.forumId},
-          ${payload.name},
+          COALESCE(NULLIF(${payload.name}::text, ''), 'Member'),
           ${payload.email},
           ${payload.role}
         )
         ON CONFLICT (external_id, forum_id)
         DO UPDATE SET
-          display_name = EXCLUDED.display_name,
+          display_name = CASE
+            WHEN users.display_name_customised THEN users.display_name
+            ELSE COALESCE(NULLIF(${payload.name}::text, ''), users.display_name)
+          END,
           email        = EXCLUDED.email,
           role         = EXCLUDED.role
-        RETURNING id, role, banned_at
+        RETURNING id, role, banned_at, display_name, avatar_url
       `.then((rows) => rows[0]);
 
       if (!user) {
@@ -75,6 +86,8 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         userId: user.id,
         role: user.role,
         expiresIn: request.server.config.sessionTtlMinutes * 60,
+        displayName: user.display_name,
+        avatarUrl: resolveMediaUrl(request.server.config.publicApiUrl, user.avatar_url),
       });
     },
   );

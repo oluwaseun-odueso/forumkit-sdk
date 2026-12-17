@@ -77,6 +77,8 @@ export async function updateProfile(
   const rows = await db<UserProfileRow[]>`
     UPDATE users
     SET
+      -- Only flag when the name changed; a bio-only save re-sends it unchanged.
+      display_name_customised = display_name_customised OR display_name IS DISTINCT FROM ${fields.displayName},
       display_name = ${fields.displayName},
       bio          = ${fields.bio       !== undefined ? fields.bio       : db`bio`},
       avatar_url   = ${avatarUrl        !== undefined ? avatarUrl        : db`avatar_url`},

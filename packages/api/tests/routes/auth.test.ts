@@ -82,6 +82,68 @@ describe('POST /auth/session', () => {
   });
 });
 
+describe('POST /auth/session display name sync', () => {
+  type SessionBody = { sessionToken: string; displayName: string; avatarUrl: string | null };
+
+  async function startSession(sub: string, name: string): Promise<SessionBody> {
+    const res = await app.inject({
+      method: 'POST',
+      url: '/auth/session',
+      headers: auth(makeHostToken({ sub, name, role: 'member', forumId })),
+    });
+    expect(res.statusCode).toBe(200);
+    return JSON.parse(res.body) as SessionBody;
+  }
+
+  it('returns the display name and avatar in the session response', async () => {
+    const body = await startSession('sync-user-1', 'Alice Doe');
+    expect(body.displayName).toBe('Alice Doe');
+    expect(body.avatarUrl).toBeNull();
+  });
+
+  it('follows the host name until the user edits it', async () => {
+    await startSession('sync-user-2', 'Old Name');
+    const body = await startSession('sync-user-2', 'New Name');
+    expect(body.displayName).toBe('New Name');
+  });
+
+  it('keeps a name the user edited, across later sessions', async () => {
+    const first = await startSession('sync-user-3', 'Host Name');
+    const patch = await app.inject({
+      method: 'PATCH',
+      url: `/forums/${forumId}/me`,
+      headers: auth(first.sessionToken),
+      payload: { displayName: 'Chosen Name' },
+    });
+    expect(patch.statusCode).toBe(200);
+    const body = await startSession('sync-user-3', 'Host Name Changed');
+    expect(body.displayName).toBe('Chosen Name');
+  });
+
+  it('does not pin the host name when only the bio is edited', async () => {
+    const first = await startSession('sync-user-4', 'Host Name');
+    await app.inject({
+      method: 'PATCH',
+      url: `/forums/${forumId}/me`,
+      headers: auth(first.sessionToken),
+      payload: { displayName: 'Host Name', bio: 'hello' },
+    });
+    const body = await startSession('sync-user-4', 'Renamed In Host');
+    expect(body.displayName).toBe('Renamed In Host');
+  });
+
+  it('never overwrites an existing name with an empty host claim', async () => {
+    await startSession('sync-user-5', 'Real Name');
+    const body = await startSession('sync-user-5', '');
+    expect(body.displayName).toBe('Real Name');
+  });
+
+  it('falls back to "Member" for a new user whose host token has no name', async () => {
+    const body = await startSession('sync-user-6', '');
+    expect(body.displayName).toBe('Member');
+  });
+});
+
 describe('DELETE /auth/session', () => {
   it('returns 204 (stateless logout)', async () => {
     const sessionTok = makeSessionToken({ sub: 'admin-001', forumId, role: 'admin' });

@@ -81,6 +81,9 @@ export type CreateSessionResult = {
   userId: string;
   role: string;
   expiresIn: number;
+  // Optional: older API servers don't send these.
+  displayName?: string;
+  avatarUrl?: string | null;
 };
 
 // Not routed through authedFetch/tokenRefresher: this is the exchange that
