@@ -74,5 +74,16 @@ function SessionGate() {
     );
   }
 
-  return <RootNavigator />;
+  return (
+    <View style={{ flex: 1 }}>
+      <RootNavigator />
+      {session.refreshFailed && (
+        <View pointerEvents="none" style={{ position: 'absolute', top: 8, alignSelf: 'center' }}>
+          <Text style={{ color: '#fff', fontSize: 12, backgroundColor: 'rgba(0,0,0,0.75)', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 999, overflow: 'hidden' }}>
+            Reconnecting…
+          </Text>
+        </View>
+      )}
+    </View>
+  );
 }
