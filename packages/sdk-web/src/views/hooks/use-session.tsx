@@ -13,6 +13,8 @@ export type SessionState = SessionBase & {
   platform: 'web' | 'native';
   // A renewal failed; the forum stays up and retries in the background.
   refreshFailed: boolean;
+  // Own name/picture from the session response; null on older API servers.
+  profile: { displayName: string; avatarUrl: string | null } | null;
 };
 
 const SessionContext = createContext<SessionState | null>(null);
@@ -25,6 +27,7 @@ export function SessionProvider({ config, children }: { config: ForumKitConfig; 
     status: 'loading', forumId: config.forumId, apiUrl, sessionToken: null, error: null,
   });
   const [refreshFailed, setRefreshFailed] = useState(false);
+  const [profile, setProfile] = useState<SessionState['profile']>(null);
   // Latest config for the renewer's callbacks, so a new getToken identity doesn't restart it.
   const configRef = useRef(config);
   configRef.current = config;
@@ -42,8 +45,9 @@ export function SessionProvider({ config, children }: { config: ForumKitConfig; 
         : Promise.resolve(configRef.current.token)),
       exchange: (hostToken) => createSession(apiUrl, hostToken, forumId),
       direct,
-      onSession: ({ sessionToken }) => {
+      onSession: ({ sessionToken, result }) => {
         setRefreshFailed(false);
+        if (result.displayName !== undefined) setProfile({ displayName: result.displayName, avatarUrl: result.avatarUrl ?? null });
         setBase({ status: 'ready', forumId, apiUrl, sessionToken, error: null });
       },
       onFailure: (err) => {
@@ -70,8 +74,8 @@ export function SessionProvider({ config, children }: { config: ForumKitConfig; 
   }, [config.forumId, config.token, apiUrl, direct]);
 
   const value = useMemo<SessionState>(
-    () => ({ ...base, onLogout: config.onLogout, platform, refreshFailed }),
-    [base, config.onLogout, platform, refreshFailed],
+    () => ({ ...base, onLogout: config.onLogout, platform, refreshFailed, profile }),
+    [base, config.onLogout, platform, refreshFailed, profile],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

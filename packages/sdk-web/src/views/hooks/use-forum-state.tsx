@@ -1136,11 +1136,18 @@ function reducer(state: State, action: Action): State {
 let _nextFileId = 1;
 function nextFileId(): number { return _nextFileId++; }
 
+function seedProfile(seed: { displayName: string; avatarUrl: string | null } | null): State {
+  return seed
+    ? { ...initialState, profile: { ...initialState.profile, displayName: seed.displayName, avatarUrl: seed.avatarUrl } }
+    : initialState;
+}
+
 // ─── Hook ────────────────────────────────────────────────────────────────────
 
 function useForumStateInternal() {
-  const [state, dispatch] = useReducer(reducer, initialState);
   const session = useSession();
+  // Seeded from the session response so the first paint has the real name and picture.
+  const [state, dispatch] = useReducer(reducer, session.profile, seedProfile);
   const forumId = session.forumId;
   const sessionToken = session.sessionToken ?? undefined;
   const themeHost = useContext(ThemeHostContext);
