@@ -1,4 +1,6 @@
 export { buildGiphyPlaceholder, resolveGiphyUrl, buildGiphyMarkdown, parseGiphyDimensions, parseGiphyId, fitGifDimensions } from './gif';
+export { createSessionRenewer, decodeExp } from './session-renewer';
+export type { SessionRenewer, SessionRenewerOptions, ExchangeResult } from './session-renewer';
 export { darkTokens, lightTokens, mascotAnimationTiming } from './tokens';
 export type { TokenKey, TokenSet } from './tokens';
 export { fmtRelativeTime } from './format-time';
