@@ -44,6 +44,7 @@ export function SessionProvider({ config, children }: { config: ForumKitConfig; 
       direct,
       onSession: ({ sessionToken, result }) => {
         setRefreshFailed(false);
+        if (result.displayName !== undefined) setProfile({ displayName: result.displayName, avatarUrl: result.avatarUrl ?? null });
         setState({ status: 'ready', forumId, apiUrl, sessionToken, userId: result.userId, role: result.role, error: null });
       },
       onFailure: (err) => {
