@@ -180,11 +180,13 @@ function ProfileBody() {
           >
             <Avatar authorId={profile?.id} author={name} avatarUrl={profile?.avatarUrl} size={72} />
           </Pressable>
-          <Pressable onPress={() => void editImage('avatar')} disabled={imageUploading != null} style={[styles.avatarCam, { backgroundColor: tokens.accent }]}>
-            {imageUploading === 'avatar'
-              ? <ActivityIndicator size="small" color={tokens['accent-fg']} />
-              : <CameraIcon size={12} color={tokens['accent-fg']} />}
-          </Pressable>
+          {session.identity.avatar !== 'host' && (
+            <Pressable onPress={() => void editImage('avatar')} disabled={imageUploading != null} style={[styles.avatarCam, { backgroundColor: tokens.accent }]}>
+              {imageUploading === 'avatar'
+                ? <ActivityIndicator size="small" color={tokens['accent-fg']} />
+                : <CameraIcon size={12} color={tokens['accent-fg']} />}
+            </Pressable>
+          )}
         </View>
       </Pressable>
 

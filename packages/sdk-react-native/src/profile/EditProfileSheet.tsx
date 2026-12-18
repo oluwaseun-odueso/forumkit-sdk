@@ -6,6 +6,7 @@ import {
 } from '@forumkit/shared';
 import type { UserProfile } from '@forumkit/types';
 import { useTheme } from '../theme/ThemeContext';
+import { useSession } from '../session/SessionContext';
 import { CloseIcon, SunIcon, MoonIcon, ChevronDownIcon, LinkIcon } from '../components/icons';
 import { SOCIAL_PLATFORM_ICON } from './SocialLinks';
 import { useSheetLayout } from '../lib/sheet-layout';
@@ -26,6 +27,7 @@ export default function EditProfileSheet({ apiUrl, forumId, token, profile, onCl
   onSaved: (p: UserProfile) => void;
 }) {
   const { tokens, mode, toggleTheme } = useTheme();
+  const nameLocked = useSession().identity.displayName === 'host';
   const { height: windowHeight } = useWindowDimensions();
   // maxHeight is a hard ceiling so the sheet can never reach the very top of
   // the screen — previously unbounded (only the inner ScrollView had a fixed
@@ -91,7 +93,7 @@ export default function EditProfileSheet({ apiUrl, forumId, token, profile, onCl
             keyboardShouldPersistTaps="handled"
           >
             <Text style={[styles.label, { color: tokens['text-2'] }]}>Display name</Text>
-            <TextInput value={name} onChangeText={setName} style={[styles.input, { color: tokens.text, borderColor: tokens['border-strong'] }]} />
+            <TextInput value={name} onChangeText={setName} editable={!nameLocked} style={[styles.input, { color: tokens.text, borderColor: tokens['border-strong'], opacity: nameLocked ? 0.6 : 1 }]} />
 
             <Text style={[styles.label, { color: tokens['text-2'] }]}>Bio</Text>
             <TextInput value={bio} onChangeText={setBio} multiline style={[styles.input, { color: tokens.text, borderColor: tokens['border-strong'], minHeight: 70, textAlignVertical: 'top' }]} />

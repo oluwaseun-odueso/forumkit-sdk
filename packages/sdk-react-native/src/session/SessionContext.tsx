@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState } from 'react-native';
 import { createSession, createSessionRenewer, getMyProfile, setTokenRefresher } from '@forumkit/shared';
-import type { ForumKitConfig } from '@forumkit/types';
+import type { ForumIdentityConfig, ForumKitConfig } from '@forumkit/types';
 
 type SessionState =
   | { status: 'loading'; forumId: string; apiUrl: string; sessionToken: null; userId: null; role: null; error: null }
@@ -15,7 +15,11 @@ type SessionContextValue = SessionState & {
   profile: MyProfileSummary | null;
   setProfile: (p: MyProfileSummary) => void;
   refreshFailed: boolean;
+  // Profile fields the host app owns; their editors are hidden.
+  identity: ForumIdentityConfig;
 };
+
+const USER_IDENTITY: ForumIdentityConfig = { displayName: 'user', avatar: 'user' };
 
 const SessionContext = createContext<SessionContextValue | null>(null);
 
@@ -27,6 +31,7 @@ export function SessionProvider({ config, children }: { config: ForumKitConfig; 
   });
   const [profile, setProfile] = useState<MyProfileSummary | null>(null);
   const [refreshFailed, setRefreshFailed] = useState(false);
+  const [identity, setIdentity] = useState<ForumIdentityConfig>(USER_IDENTITY);
   const configRef = useRef(config);
   configRef.current = config;
 
@@ -44,6 +49,7 @@ export function SessionProvider({ config, children }: { config: ForumKitConfig; 
       direct,
       onSession: ({ sessionToken, result }) => {
         setRefreshFailed(false);
+        setIdentity(result.identity ?? USER_IDENTITY);
         if (result.displayName !== undefined) setProfile({ displayName: result.displayName, avatarUrl: result.avatarUrl ?? null });
         setState({ status: 'ready', forumId, apiUrl, sessionToken, userId: result.userId, role: result.role, error: null });
       },
@@ -83,8 +89,8 @@ export function SessionProvider({ config, children }: { config: ForumKitConfig; 
   }, [apiUrl, config.forumId, token]);
 
   const value = useMemo<SessionContextValue>(
-    () => ({ ...state, profile, setProfile, refreshFailed }),
-    [state, profile, refreshFailed],
+    () => ({ ...state, profile, setProfile, refreshFailed, identity }),
+    [state, profile, refreshFailed, identity],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
