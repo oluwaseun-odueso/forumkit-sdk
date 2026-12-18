@@ -8,6 +8,7 @@ import * as profileActivityService from '../services/profile-activity';
 import * as notificationService from '../services/notification';
 import { getForumById } from '../repositories/forum';
 import { changedHostManagedFields } from '../services/host-identity';
+import { publish, forumRoom } from '../lib/realtime';
 import { toRelativeMediaPath } from '../lib/attachment-url';
 
 type UserRow = { id: string; role: 'member' | 'moderator' | 'admin' };
@@ -144,6 +145,10 @@ export async function usersRoutes(app: FastifyInstance): Promise<void> {
       return reply.status(404).send({ error: 'user_not_found', message: 'User not found', statusCode: 404 });
     }
 
+    publish(forumRoom(forumId), {
+      type: 'user.updated',
+      payload: { userId: user.id, displayName: updated.displayName, avatarUrl: updated.avatarUrl ?? null },
+    });
     return reply.status(200).send({ ...updated, postKarma, commentKarma });
   });
 

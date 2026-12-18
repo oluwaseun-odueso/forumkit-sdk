@@ -426,3 +426,10 @@ export async function getThreadInfo(
   const row = rows[0];
   return row ? { status: row.status, authorId: row.author_id, forumId: row.forum_id } : null;
 }
+
+export async function countVisibleComments(db: DB, threadId: string): Promise<number> {
+  const rows = await db<{ count: number }[]>`
+    SELECT COUNT(*)::int AS count FROM comments WHERE thread_id = ${threadId} AND status = 'visible'
+  `;
+  return rows[0]?.count ?? 0;
+}

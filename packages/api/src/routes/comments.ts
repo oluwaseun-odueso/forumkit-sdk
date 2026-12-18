@@ -6,7 +6,9 @@ import * as commentService from '../services/comment';
 import type { CommentError } from '../services/comment';
 import * as voteService from '../services/vote';
 import * as saveService from '../services/save';
-import { broadcast, joinRoom, leaveRoom } from '../lib/ws-rooms';
+import * as commentRepo from '../repositories/comment';
+import { joinRoom, leaveRoom } from '../lib/ws-rooms';
+import { publish, threadRoom, forumRoom } from '../lib/realtime';
 import type { ReactionType } from '@forumkit/types';
 
 // ── Schemas ───────────────────────────────────────────────────────────
@@ -76,6 +78,16 @@ function sendSaveError(code: saveService.SaveError, reply: FastifyReply): void {
 
 // ── Routes ────────────────────────────────────────────────────────────
 
+// Keeps feed cards' comment counts live; a failure only skips this update.
+async function publishCommentCount(request: FastifyRequest, threadId: string): Promise<void> {
+  try {
+    const commentCount = await commentRepo.countVisibleComments(request.server.db, threadId);
+    publish(forumRoom(request.jwtPayload.forumId), { type: 'thread.stats', payload: { threadId, commentCount } });
+  } catch (e) {
+    request.log.warn({ err: e }, 'Failed to publish comment count');
+  }
+}
+
 export async function commentsRoutes(app: FastifyInstance): Promise<void> {
   /**
    * POST /threads/:tid/comments
@@ -125,7 +137,8 @@ export async function commentsRoutes(app: FastifyInstance): Promise<void> {
 
     if (!result.ok) return sendCommentError(result.code, reply);
 
-    broadcast(tid, { type: 'comment.created', payload: result.value });
+    publish(threadRoom(tid), { type: 'comment.created', payload: result.value });
+    void publishCommentCount(request, tid);
     return reply.status(201).send(result.value);
   });
 
@@ -157,7 +170,7 @@ export async function commentsRoutes(app: FastifyInstance): Promise<void> {
     );
     if (!result.ok) return sendCommentError(result.code, reply);
 
-    broadcast(tid, { type: 'comment.updated', payload: result.value });
+    publish(threadRoom(tid), { type: 'comment.updated', payload: result.value });
     return reply.status(200).send(result.value);
   });
 
@@ -178,7 +191,8 @@ export async function commentsRoutes(app: FastifyInstance): Promise<void> {
     );
     if (!result.ok) return sendCommentError(result.code, reply);
 
-    broadcast(tid, { type: 'comment.deleted', payload: { commentId: cid } });
+    publish(threadRoom(tid), { type: 'comment.deleted', payload: { commentId: cid } });
+    void publishCommentCount(request, tid);
     return reply.status(204).send();
   });
 
@@ -199,7 +213,7 @@ export async function commentsRoutes(app: FastifyInstance): Promise<void> {
     const result = await commentService.reactToComment(request.server.db, cid, user.id, parsed.data.type as ReactionType);
     if (!result.ok) return sendCommentError(result.code, reply);
 
-    broadcast(tid, { type: 'reaction.updated', payload: { commentId: cid, reactionCounts: result.value } });
+    publish(threadRoom(tid), { type: 'reaction.updated', payload: { commentId: cid, reactionCounts: result.value } });
     return reply.status(200).send({ reactionCounts: result.value });
   });
 
@@ -220,7 +234,7 @@ export async function commentsRoutes(app: FastifyInstance): Promise<void> {
     const result = await commentService.removeReaction(request.server.db, cid, user.id, parsed.data.type as ReactionType);
     if (!result.ok) return sendCommentError(result.code, reply);
 
-    broadcast(tid, { type: 'reaction.updated', payload: { commentId: cid, reactionCounts: result.value } });
+    publish(threadRoom(tid), { type: 'reaction.updated', payload: { commentId: cid, reactionCounts: result.value } });
     return reply.status(200).send({ reactionCounts: result.value });
   });
 
@@ -243,7 +257,7 @@ export async function commentsRoutes(app: FastifyInstance): Promise<void> {
     const result = await voteService.voteOnComment(request.server.db, cid, user.id, parsed.data.direction);
     if (!result.ok) return sendVoteError(result.code, reply);
 
-    broadcast(tid, { type: 'vote.updated', payload: { targetType: 'comment', targetId: cid, voteCounts: result.value.voteCounts } });
+    publish(threadRoom(tid), { type: 'vote.updated', payload: { targetType: 'comment', targetId: cid, voteCounts: result.value.voteCounts } });
     return reply.status(200).send(result.value);
   });
 
@@ -260,7 +274,7 @@ export async function commentsRoutes(app: FastifyInstance): Promise<void> {
     const result = await voteService.removeVoteFromComment(request.server.db, cid, user.id);
     if (!result.ok) return sendVoteError(result.code, reply);
 
-    broadcast(tid, { type: 'vote.updated', payload: { targetType: 'comment', targetId: cid, voteCounts: result.value.voteCounts } });
+    publish(threadRoom(tid), { type: 'vote.updated', payload: { targetType: 'comment', targetId: cid, voteCounts: result.value.voteCounts } });
     return reply.status(200).send(result.value);
   });
 
@@ -360,7 +374,7 @@ export async function commentsRoutes(app: FastifyInstance): Promise<void> {
    */
   app.get('/:tid/ws', { websocket: true }, (connection: SocketStream, request: FastifyRequest) => {
     const { tid } = request.params as { tid: string };
-    joinRoom(tid, connection.socket);
-    connection.socket.on('close', () => leaveRoom(tid, connection.socket));
+    joinRoom(threadRoom(tid), connection.socket);
+    connection.socket.on('close', () => leaveRoom(threadRoom(tid), connection.socket));
   });
 }

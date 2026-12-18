@@ -3,6 +3,7 @@ import type { HostJWTPayload, UserRole } from '@forumkit/types';
 import { authenticate } from '../middleware/auth';
 import { signSessionToken } from '../lib/session';
 import { resolveMediaUrl } from '../lib/attachment-url';
+import { publish, forumRoom } from '../lib/realtime';
 import * as userRepo from '../repositories/user';
 import { getForumById } from '../repositories/forum';
 import { isHostManaged, syncHostIdentity } from '../services/host-identity';
@@ -99,8 +100,19 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         await Promise.race([sync, new Promise((resolve) => setTimeout(resolve, IDENTITY_SYNC_BUDGET_MS))]);
         const refreshed = await userRepo.getHostIdentityState(request.server.db, user.id);
         if (refreshed) {
+          const changed = refreshed.displayName !== user.display_name || refreshed.avatarPath !== user.avatar_url;
           user.display_name = refreshed.displayName;
           user.avatar_url = refreshed.avatarPath;
+          if (changed) {
+            publish(forumRoom(payload.forumId), {
+              type: 'user.updated',
+              payload: {
+                userId: user.id,
+                displayName: user.display_name,
+                avatarUrl: resolveMediaUrl(request.server.config.publicApiUrl, user.avatar_url),
+              },
+            });
+          }
         }
       }
 

@@ -505,7 +505,14 @@ export type WSMessage =
   | { type: 'comment.updated'; payload: Comment }
   | { type: 'comment.deleted'; payload: { commentId: string } }
   | { type: 'reaction.updated'; payload: { commentId: string; reactionCounts: Partial<Record<ReactionType, number>> } }
-  | { type: 'vote.updated'; payload: { targetType: 'thread' | 'comment'; targetId: string; voteCounts: VoteCounts } };
+  | { type: 'vote.updated'; payload: { targetType: 'thread' | 'comment'; targetId: string; voteCounts: VoteCounts } }
+  | { type: 'thread.created'; payload: Thread }
+  | { type: 'thread.updated'; payload: Thread }
+  | { type: 'thread.deleted'; payload: { threadId: string } }
+  | { type: 'thread.stats'; payload: { threadId: string; commentCount: number } }
+  | { type: 'user.updated'; payload: { userId: string; displayName: string; avatarUrl: string | null } }
+  // Sent when an event was too large to relay between servers; refetch what you show.
+  | { type: 'resync'; payload: Record<string, never> };
 
 // ── AI feature types ───────────────────────────────────────────────
 

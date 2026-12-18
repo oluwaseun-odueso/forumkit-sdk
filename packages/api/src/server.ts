@@ -1,14 +1,18 @@
 import { loadConfig } from './config';
 import { getDb, closeDb } from './db';
 import { buildApp } from './app';
+import { startRealtimeRelay, stopRealtimeRelay } from './lib/realtime';
 
 const config = loadConfig();
 const db = getDb(config);
 const app = await buildApp(config, db);
 
+await startRealtimeRelay(config.databaseUrl);
+
 const shutdown = async (): Promise<void> => {
   app.log.info('Shutting down...');
   await app.close();
+  await stopRealtimeRelay();
   await closeDb();
   process.exit(0);
 };
