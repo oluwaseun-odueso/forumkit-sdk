@@ -3,6 +3,7 @@ import { SOCIAL_PLATFORMS, socialToSuffix, socialToUrl, socialPlaceholder, socia
 import type { SocialLink } from '../../hooks/use-forum-state';
 import PillButton from '../shared/pill-button';
 import Modal from '../shared/modal';
+import { useSession } from '../../hooks/use-session';
 import ImageEditorModal from './image-editor-modal';
 import Lightbox from '../shared/lightbox';
 import {
@@ -69,6 +70,7 @@ export default function EditProfileModal({
   displayName, bio, socialLinks, avatarUrl, bannerUrl, themePreference, onToggleTheme,
   onSave, onClose,
 }: EditProfileModalProps) {
+  const { identity } = useSession();
   const isDark = themePreference !== 'light';
   const [draftName, setDraftName] = useState(displayName);
   const [draftBio, setDraftBio] = useState(bio);
@@ -198,12 +200,14 @@ export default function EditProfileModal({
           onClick={avatarPreview ? e => { e.stopPropagation(); setLightboxImage(avatarPreview); } : undefined}
         >
           {avatarPreview ? <img src={avatarPreview} alt="Avatar preview" className="fk-edit-modal-avatar-img" /> : null}
-          <span
-            className="fk-edit-modal-avatar-badge"
-            onClick={e => { e.stopPropagation(); avatarInputRef.current?.click(); }}
-          >
-            <CameraIcon size={13} />
-          </span>
+          {identity.avatar !== 'host' && (
+            <span
+              className="fk-edit-modal-avatar-badge"
+              onClick={e => { e.stopPropagation(); avatarInputRef.current?.click(); }}
+            >
+              <CameraIcon size={13} />
+            </span>
+          )}
         </div>
         <input
           ref={avatarInputRef}
@@ -232,6 +236,7 @@ export default function EditProfileModal({
               value={draftName}
               onChange={e => setDraftName(e.target.value)}
               placeholder="Display name"
+              disabled={identity.displayName === 'host'}
             />
           </div>
 

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { ForumKitConfig } from '@forumkit/types';
+import type { ForumIdentityConfig, ForumKitConfig } from '@forumkit/types';
 import { createSession } from '../api/auth';
 import { createSessionRenewer, setTokenRefresher } from '@forumkit/shared';
 
@@ -15,7 +15,11 @@ export type SessionState = SessionBase & {
   refreshFailed: boolean;
   // Own name/picture from the session response; null on older API servers.
   profile: { displayName: string; avatarUrl: string | null } | null;
+  // Which profile fields the host app owns; the UI hides their editors.
+  identity: ForumIdentityConfig;
 };
+
+const USER_IDENTITY: ForumIdentityConfig = { displayName: 'user', avatar: 'user' };
 
 const SessionContext = createContext<SessionState | null>(null);
 
@@ -28,6 +32,7 @@ export function SessionProvider({ config, children }: { config: ForumKitConfig; 
   });
   const [refreshFailed, setRefreshFailed] = useState(false);
   const [profile, setProfile] = useState<SessionState['profile']>(null);
+  const [identity, setIdentity] = useState<ForumIdentityConfig>(USER_IDENTITY);
   // Latest config for the renewer's callbacks, so a new getToken identity doesn't restart it.
   const configRef = useRef(config);
   configRef.current = config;
@@ -47,6 +52,7 @@ export function SessionProvider({ config, children }: { config: ForumKitConfig; 
       direct,
       onSession: ({ sessionToken, result }) => {
         setRefreshFailed(false);
+        setIdentity(result.identity ?? USER_IDENTITY);
         if (result.displayName !== undefined) setProfile({ displayName: result.displayName, avatarUrl: result.avatarUrl ?? null });
         setBase({ status: 'ready', forumId, apiUrl, sessionToken, error: null });
       },
@@ -74,8 +80,8 @@ export function SessionProvider({ config, children }: { config: ForumKitConfig; 
   }, [config.forumId, config.token, apiUrl, direct]);
 
   const value = useMemo<SessionState>(
-    () => ({ ...base, onLogout: config.onLogout, platform, refreshFailed, profile }),
-    [base, config.onLogout, platform, refreshFailed, profile],
+    () => ({ ...base, onLogout: config.onLogout, platform, refreshFailed, profile, identity }),
+    [base, config.onLogout, platform, refreshFailed, profile, identity],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

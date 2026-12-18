@@ -5,6 +5,7 @@ import Lightbox from '../shared/lightbox';
 import ImageEditorModal from './image-editor-modal';
 import { authorAvatar } from '../../lib/author-avatar';
 import { useForum } from '../../hooks/use-forum-state';
+import { useSession } from '../../hooks/use-session';
 import { IMAGE_ACCEPT } from '../../lib/accepted-media-types';
 import './profile-header.css';
 
@@ -20,6 +21,7 @@ type ProfileHeaderProps = {
 
 export default function ProfileHeader({ username, handle, avatarUrl, bannerUrl, isOwnProfile = false }: ProfileHeaderProps) {
   const { state, saveProfile } = useForum();
+  const canEditAvatar = useSession().identity.avatar !== 'host';
   const avatar = authorAvatar(handle, username);
   // Clicking the banner/avatar image itself opens it full-size, same as the
   // Edit Profile modal's own banner/avatar preview already does — the
@@ -80,7 +82,7 @@ export default function ProfileHeader({ username, handle, avatarUrl, bannerUrl, 
           onClick={avatarUrl ? e => { e.stopPropagation(); setLightboxImage(avatarUrl); } : undefined}
         >
           <Avatar size={150} gradient={avatar.gradient} letter={avatar.letter} imageUrl={avatarUrl} style={{ borderRadius: '50%', border: '3px solid var(--surface)' }} />
-          {isOwnProfile && (
+          {isOwnProfile && canEditAvatar && (
             <button
               type="button"
               className="fk-profile-avatar-edit"
