@@ -1,4 +1,5 @@
 import type { AIProvider, EmbeddingProvider, ModerationProvider } from '@forumkit/types';
+import type { HostProfileFields } from './lib/host-profile';
 
 function required(key: string): string {
   const value = process.env[key];
@@ -50,8 +51,30 @@ export type Config = {
   giphyApiKey: string | null;
   cognitoUserPoolId: string | null;
   cognitoClientId: string | null;
+  authVerifyUrl: string | null;
+  authVerifyServiceToken: string | null;
+  hostProfileUrl: string | null;
+  hostProfileFields: HostProfileFields;
   trustProxy: number | false;
 };
+
+const DEFAULT_HOST_PROFILE_FIELDS: HostProfileFields = {
+  firstName: 'first_name',
+  lastName: 'last_name',
+  avatarUrl: 'avatar_url',
+};
+
+function loadHostProfileFields(): HostProfileFields {
+  const raw = process.env['HOST_PROFILE_FIELDS'];
+  if (!raw) return DEFAULT_HOST_PROFILE_FIELDS;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) throw new Error('not an object');
+    return parsed as HostProfileFields;
+  } catch (e) {
+    throw new Error(`HOST_PROFILE_FIELDS must be a JSON object of dot paths: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
 
 export function loadConfig(): Config {
   return {
@@ -87,6 +110,15 @@ export function loadConfig(): Config {
     giphyApiKey: process.env['GIPHY_API_KEY'] ?? null,
     cognitoUserPoolId: process.env['COGNITO_USER_POOL_ID'] ?? null,
     cognitoClientId: process.env['COGNITO_CLIENT_ID'] ?? null,
+    // External auth service. When both are set, Cognito-issued tokens are
+    // verified through it (it also maps the token to the host user id)
+    // instead of directly against COGNITO_USER_POOL_ID.
+    authVerifyUrl: process.env['AUTH_VERIFY_URL']?.replace(/\/+$/, '') || null,
+    authVerifyServiceToken: process.env['AUTH_VERIFY_SERVICE_TOKEN'] || null,
+    // Host profile endpoint (GET, called with the user's own access token) that
+    // supplies name/picture for forums whose identity config is 'host'.
+    hostProfileUrl: process.env['HOST_PROFILE_URL']?.replace(/\/+$/, '') || null,
+    hostProfileFields: loadHostProfileFields(),
     // Hop count of reverse proxies (e.g. Caddy) in front of this server, so
     // Fastify/the rate limiter read the real client IP from X-Forwarded-For
     // instead of the proxy's. Off by default — a deployment with no reverse
