@@ -3,6 +3,17 @@ import type { HostJWTPayload, UserRole } from '@forumkit/types';
 import { authenticate } from '../middleware/auth';
 import { signSessionToken } from '../lib/session';
 import { resolveMediaUrl } from '../lib/attachment-url';
+import * as userRepo from '../repositories/user';
+import { getForumById } from '../repositories/forum';
+import { isHostManaged, syncHostIdentity } from '../services/host-identity';
+import type { ForumIdentityConfig } from '@forumkit/types';
+
+const IDENTITY_SYNC_BUDGET_MS = 6000;
+const USER_IDENTITY: ForumIdentityConfig = { displayName: 'user', avatar: 'user' };
+
+function bearerToken(header: string | undefined): string | null {
+  return header?.startsWith('Bearer ') ? header.slice(7) : null;
+}
 
 export async function authRoutes(app: FastifyInstance): Promise<void> {
   /**
@@ -71,6 +82,28 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         });
       }
 
+      const forum = await getForumById(request.server.db, payload.forumId);
+      const identity = forum?.config.identity ?? USER_IDENTITY;
+      const accessToken = bearerToken(request.headers.authorization);
+      if (accessToken && isHostManaged(identity)) {
+        const sync = syncHostIdentity(
+          {
+            db: request.server.db,
+            storage: request.server.storage,
+            config: request.server.config,
+            fetchHostProfile: request.server.hostProfile,
+          },
+          { forumId: payload.forumId, userId: user.id, accessToken, identity },
+        );
+        // Bounded wait so sign-in never hangs on the host; the sync finishes in the background.
+        await Promise.race([sync, new Promise((resolve) => setTimeout(resolve, IDENTITY_SYNC_BUDGET_MS))]);
+        const refreshed = await userRepo.getHostIdentityState(request.server.db, user.id);
+        if (refreshed) {
+          user.display_name = refreshed.displayName;
+          user.avatar_url = refreshed.avatarPath;
+        }
+      }
+
       const sessionToken = signSessionToken(
         {
           sub: payload.sub,
@@ -88,6 +121,7 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         expiresIn: request.server.config.sessionTtlMinutes * 60,
         displayName: user.display_name,
         avatarUrl: resolveMediaUrl(request.server.config.publicApiUrl, user.avatar_url),
+        identity,
       });
     },
   );
