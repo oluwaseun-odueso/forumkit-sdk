@@ -3,12 +3,13 @@ import { View, Text, FlatList, StyleSheet } from 'react-native';
 import { useNavigation, useRoute, type NavigationProp, type RouteProp } from '@react-navigation/native';
 import {
   listThreads, saveThread, unsaveThread, voteOnThread, removeVoteFromThread, reportThread,
-  shareThreadWithUsers, threadToFeedRow, type FeedRow, type ListThreadsParams,
+  shareThreadWithUsers, threadToFeedRow, applyLiveToRows, type FeedRow, type ListThreadsParams,
 } from '@forumkit/shared';
 import type { VoteDirection } from '@forumkit/types';
 import { useSession } from '../session/SessionContext';
 import { useTheme } from '../theme/ThemeContext';
 import { applyVote, nextVoteDir } from '../lib/vote';
+import { useLiveMessages, useLiveResync } from '../realtime/RealtimeContext';
 import { useThreadSync, type ThreadSyncPatch } from '../sync/ThreadSyncContext';
 import Shell from '../navigation/Shell';
 import { useScrollCollapse } from '../lib/useScrollCollapse';
@@ -94,6 +95,23 @@ function FeedBody() {
   useEffect(() => { void load(sort); }, [load, sort]);
 
   const { threadPatches, patchThread } = useThreadSync();
+
+  useLiveMessages(message => {
+    if (message.type === 'thread.created') {
+      const listsNewest = sort === 'New' && scope !== 'news';
+      if (listsNewest) setRows(prev => (prev.some(r => r.id === message.payload.id) ? prev : [threadToFeedRow(message.payload), ...prev]));
+      return;
+    }
+    setRows(prev => applyLiveToRows(prev, message));
+  });
+
+  // After a reconnect: quietly refetch page 1 (no spinner).
+  useLiveResync(() => {
+    if (!token) return;
+    void listThreads(apiUrl, forumId, token, { sort: SORT_QUERY[sort], tagName: scope === 'news' ? 'news' : undefined, limit: 25 })
+      .then(res => setRows(res.threads.map(threadToFeedRow)))
+      .catch(() => {});
+  });
 
   const updateRow = useCallback((id: string, fn: (r: FeedRow) => FeedRow) => {
     setRows(prev => prev.map(r => (r.id === id ? fn(r) : r)));

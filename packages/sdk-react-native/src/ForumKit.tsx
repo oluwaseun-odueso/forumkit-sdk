@@ -5,6 +5,7 @@ import { Michroma_400Regular } from '@expo-google-fonts/michroma';
 import type { ForumKitConfig } from '@forumkit/types';
 import { ThemeProvider, useTheme } from './theme/ThemeContext';
 import { SessionProvider, useSession } from './session/SessionContext';
+import { RealtimeProvider } from './realtime/RealtimeContext';
 import { ThreadSyncProvider } from './sync/ThreadSyncContext';
 import RootNavigator from './navigation/RootNavigator';
 import Mascot from './components/Mascot';
@@ -38,7 +39,9 @@ export function ForumKit(config: ForumKitConfig) {
       <ThemeProvider config={config}>
         <SessionProvider config={config}>
           <ThreadSyncProvider>
-            <SessionGate />
+            <RealtimeProvider>
+              <SessionGate />
+            </RealtimeProvider>
           </ThreadSyncProvider>
         </SessionProvider>
       </ThemeProvider>

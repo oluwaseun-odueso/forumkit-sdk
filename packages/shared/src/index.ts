@@ -1,4 +1,5 @@
 export { buildGiphyPlaceholder, resolveGiphyUrl, buildGiphyMarkdown, parseGiphyDimensions, parseGiphyId, fitGifDimensions } from './gif';
+export { applyLiveToRows, applyLiveToThread, applyLiveToComments } from './live';
 export { createRealtimeClient } from './realtime';
 export type { RealtimeClient, RealtimeOptions } from './realtime';
 export { createSessionRenewer, decodeExp } from './session-renewer';
