@@ -1,4 +1,6 @@
 export { buildGiphyPlaceholder, resolveGiphyUrl, buildGiphyMarkdown, parseGiphyDimensions, parseGiphyId, fitGifDimensions } from './gif';
+export { createRealtimeClient } from './realtime';
+export type { RealtimeClient, RealtimeOptions } from './realtime';
 export { createSessionRenewer, decodeExp } from './session-renewer';
 export type { SessionRenewer, SessionRenewerOptions, ExchangeResult } from './session-renewer';
 export { darkTokens, lightTokens, mascotAnimationTiming } from './tokens';
