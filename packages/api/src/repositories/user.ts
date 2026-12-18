@@ -90,6 +90,37 @@ export async function updateProfile(
   return rows[0] ? toProfile(rows[0], publicApiUrl) : null;
 }
 
+export type HostIdentityState = {
+  displayName: string;
+  avatarPath: string | null;
+  hostAvatarSourceId: string | null;
+};
+
+export async function getHostIdentityState(db: DB, userId: string): Promise<HostIdentityState | null> {
+  const rows = await db<{ display_name: string; avatar_url: string | null; host_avatar_source_id: string | null }[]>`
+    SELECT display_name, avatar_url, host_avatar_source_id FROM users WHERE id = ${userId}
+  `;
+  const row = rows[0];
+  return row
+    ? { displayName: row.display_name, avatarPath: row.avatar_url, hostAvatarSourceId: row.host_avatar_source_id }
+    : null;
+}
+
+// undefined leaves a column as-is; null clears it.
+export async function setHostIdentity(
+  db: DB,
+  userId: string,
+  fields: { displayName?: string; avatarPath?: string | null; hostAvatarSourceId?: string | null },
+): Promise<void> {
+  await db`
+    UPDATE users SET
+      display_name          = ${fields.displayName !== undefined ? fields.displayName : db`display_name`},
+      avatar_url            = ${fields.avatarPath !== undefined ? fields.avatarPath : db`avatar_url`},
+      host_avatar_source_id = ${fields.hostAvatarSourceId !== undefined ? fields.hostAvatarSourceId : db`host_avatar_source_id`}
+    WHERE id = ${userId}
+  `;
+}
+
 export async function updateThemePreference(
   db: DB,
   userId: string,
