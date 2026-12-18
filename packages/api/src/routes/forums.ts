@@ -23,6 +23,10 @@ const updateForumConfigSchema = z.object({
   maxPostLength: z.number().int().min(1).optional(),
   requireApproval: z.boolean().optional(),
   newsTagName: z.string().min(1).max(100).optional(),
+  identity: z.object({
+    displayName: z.enum(['user', 'host']),
+    avatar: z.enum(['user', 'host']),
+  }).optional(),
 });
 
 const createTagBodySchema = z.object({

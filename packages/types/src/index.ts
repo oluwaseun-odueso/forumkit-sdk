@@ -25,7 +25,12 @@ export type Forum = {
   createdAt: Date;
 };
 
+// 'user': members edit it in the forum. 'host': synced from the host app, not editable here.
+export type IdentitySource = 'user' | 'host';
+export type ForumIdentityConfig = { displayName: IdentitySource; avatar: IdentitySource };
+
 export type ForumConfig = {
+  identity?: ForumIdentityConfig;    // omitted = both 'user'
   isPublic: boolean;                 // false by default — true = anyone can read without a token
   moderationThreshold: number;       // 0-1, posts above this are auto-hidden
   moderationReviewThreshold: number; // 0-1, posts above this are flagged for review
