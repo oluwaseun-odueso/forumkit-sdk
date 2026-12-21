@@ -48,7 +48,6 @@ export default function ProfileRightRail({
         <div className="fk-profile-card fk-profile-card--identity">
           <div className="fk-profile-card-body">
             <div className="fk-profile-card-name">{username}</div>
-            <div className="fk-profile-card-handle">/{handle}</div>
             <div className="fk-profile-stats">
               <div><div className="fk-profile-stat-value">{postKarma.toLocaleString()}</div><div className="fk-profile-stat-label">Post Karma</div></div>
               <div><div className="fk-profile-stat-value">{commentKarma.toLocaleString()}</div><div className="fk-profile-stat-label">Comment Karma</div></div>
@@ -64,7 +63,6 @@ export default function ProfileRightRail({
       <div className="fk-profile-card fk-profile-card--identity">
         <div className="fk-profile-card-body">
           <div className="fk-profile-card-name">{username}</div>
-          <div className="fk-profile-card-handle">/{handle}</div>
           <div className="fk-profile-stats">
             <div><div className="fk-profile-stat-value">{postKarma.toLocaleString()}</div><div className="fk-profile-stat-label">Post Karma</div></div>
             <div><div className="fk-profile-stat-value">{commentKarma.toLocaleString()}</div><div className="fk-profile-stat-label">Comment Karma</div></div>

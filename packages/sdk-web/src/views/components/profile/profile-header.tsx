@@ -96,7 +96,6 @@ export default function ProfileHeader({ username, handle, avatarUrl, bannerUrl, 
       </div>
       <div className="fk-profile-header-labels">
         <h1 className="fk-profile-username">{username}</h1>
-        <div className="fk-profile-handle">/{handle}</div>
       </div>
 
       {isOwnProfile && (
