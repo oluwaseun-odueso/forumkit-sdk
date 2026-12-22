@@ -1,4 +1,9 @@
 export { buildGiphyPlaceholder, resolveGiphyUrl, buildGiphyMarkdown, parseGiphyDimensions, parseGiphyId, fitGifDimensions } from './gif';
+export { applyLiveToRows, applyLiveToThread, applyLiveToComments } from './live';
+export { createRealtimeClient } from './realtime';
+export type { RealtimeClient, RealtimeOptions } from './realtime';
+export { createSessionRenewer, decodeExp } from './session-renewer';
+export type { SessionRenewer, SessionRenewerOptions, ExchangeResult } from './session-renewer';
 export { darkTokens, lightTokens, mascotAnimationTiming } from './tokens';
 export type { TokenKey, TokenSet } from './tokens';
 export { fmtRelativeTime } from './format-time';
@@ -6,7 +11,7 @@ export { authorAvatar, AVATAR_GRADIENT_ANGLE, AVATAR_GRADIENT_PAIRS } from './au
 export type { AuthorAvatar } from './author-avatar';
 export { threadToFeedRow } from './feed';
 export type { FeedRow } from './feed';
-export { commentsToCommentTree, filterComments } from './comments';
+export { commentsToCommentTree, commentToNode, filterComments } from './comments';
 export type { CommentNode } from './comments';
 export { describeNotification } from './notifications';
 export { PROFILE_TABS, profileEmptyCopy } from './profile';

@@ -6,6 +6,10 @@ import * as threadRepo from '../repositories/thread';
 import * as commentRepo from '../repositories/comment';
 import * as profileActivityService from '../services/profile-activity';
 import * as notificationService from '../services/notification';
+import { getForumById } from '../repositories/forum';
+import { changedHostManagedFields } from '../services/host-identity';
+import { publish, forumRoom } from '../lib/realtime';
+import { toRelativeMediaPath } from '../lib/attachment-url';
 
 type UserRow = { id: string; role: 'member' | 'moderator' | 'admin' };
 
@@ -107,6 +111,24 @@ export async function usersRoutes(app: FastifyInstance): Promise<void> {
       });
     }
 
+    const [forum, current] = await Promise.all([
+      getForumById(request.server.db, forumId),
+      userRepo.getHostIdentityState(request.server.db, user.id),
+    ]);
+    const blocked = current
+      ? changedHostManagedFields(forum?.config.identity, current, {
+          displayName: parsed.data.displayName,
+          avatarPath: toRelativeMediaPath(request.server.config.publicApiUrl, parsed.data.avatarUrl),
+        })
+      : [];
+    if (blocked.length > 0) {
+      return reply.status(422).send({
+        error: 'profile_field_host_managed',
+        message: `Managed by the host app and cannot be changed here: ${blocked.join(', ')}`,
+        statusCode: 422,
+      });
+    }
+
     const [updated, postKarma, commentKarma] = await Promise.all([
       userRepo.updateProfile(request.server.db, request.server.config.publicApiUrl, user.id, {
         displayName: parsed.data.displayName,
@@ -123,6 +145,10 @@ export async function usersRoutes(app: FastifyInstance): Promise<void> {
       return reply.status(404).send({ error: 'user_not_found', message: 'User not found', statusCode: 404 });
     }
 
+    publish(forumRoom(forumId), {
+      type: 'user.updated',
+      payload: { userId: user.id, displayName: updated.displayName, avatarUrl: updated.avatarUrl ?? null },
+    });
     return reply.status(200).send({ ...updated, postKarma, commentKarma });
   });
 

@@ -1,9 +1,96 @@
 import type { FastifyRequest, FastifyReply } from 'fastify';
 import { createHmac, timingSafeEqual } from 'crypto';
 import { CognitoJwtVerifier } from 'aws-jwt-verify';
-import type { HostJWTPayload, UserRole } from '@forumkit/types';
+import type { ErrorResponse, HostJWTPayload, UserRole } from '@forumkit/types';
 import type { DB } from '../db';
 import { verifySessionToken } from '../lib/session';
+
+const AUTH_VERIFY_TIMEOUT_MS = 5000;
+
+type AuthVerifySettings = { url: string; serviceToken: string };
+
+function authVerifySettings(config: {
+  authVerifyUrl: string | null;
+  authVerifyServiceToken: string | null;
+}): AuthVerifySettings | null {
+  return config.authVerifyUrl && config.authVerifyServiceToken
+    ? { url: config.authVerifyUrl, serviceToken: config.authVerifyServiceToken }
+    : null;
+}
+
+// Display claims only: the auth service has already checked the signature, expiry
+// and app client, so nothing here is trusted for identity.
+function readClaims(token: string): Record<string, unknown> {
+  try {
+    return JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8'));
+  } catch {
+    return {};
+  }
+}
+
+// status is null when the external auth service could not be reached.
+export class AuthProviderError extends Error {
+  constructor(message: string, readonly status: number | null) {
+    super(message);
+  }
+}
+
+// Clients treat 401 as "token expired" and force a refresh, so only a
+// definitive rejection may be a 401, not an outage of the auth service.
+function authFailureResponse(err: unknown): ErrorResponse {
+  if (err instanceof AuthProviderError) {
+    if (err.status === 403) {
+      return { error: 'identity_not_linked', message: 'This account is not linked to a forum identity', statusCode: 403 };
+    }
+    if (err.status === null || err.status >= 500) {
+      return { error: 'auth_unavailable', message: 'Authentication service is temporarily unavailable', statusCode: 503 };
+    }
+  }
+  return { error: 'invalid_token', message: 'Token is invalid or has expired', statusCode: 401 };
+}
+
+// Asks the external auth service who owns a Cognito access token.
+// It verifies the token and returns the linked host user id, which is
+// the external_id. Cognito's own sub and custom claims are not used.
+async function verifyViaAuthService(
+  token: string,
+  authService: AuthVerifySettings,
+): Promise<Omit<HostJWTPayload, 'forumId'>> {
+  let response: Response;
+  try {
+    response = await fetch(`${authService.url}/v1/session/verify`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${authService.serviceToken}`,
+      },
+      body: JSON.stringify({ accessToken: token }),
+      signal: AbortSignal.timeout(AUTH_VERIFY_TIMEOUT_MS),
+    });
+  } catch (cause) {
+    throw new AuthProviderError(`auth service unreachable: ${cause instanceof Error ? cause.message : String(cause)}`, null);
+  }
+  const body = (await response.json().catch(() => ({}))) as { userId?: unknown; error?: unknown };
+  if (!response.ok) {
+    const code = typeof body.error === 'string' ? ` ${body.error}` : '';
+    throw new AuthProviderError(`auth service rejected the token (${response.status}${code})`, response.status);
+  }
+  if (typeof body.userId !== 'string' || !body.userId) {
+    throw new AuthProviderError('auth service returned no userId', 502);
+  }
+
+  const claims = readClaims(token);
+  const now = Math.floor(Date.now() / 1000);
+  return {
+    sub: body.userId,
+    // Never fall back to the email: the display name is public to members.
+    name: typeof claims['name'] === 'string' && claims['name'] ? claims['name'] : '',
+    email: typeof claims['email'] === 'string' ? claims['email'] : '',
+    role: 'member',
+    iat: typeof claims['iat'] === 'number' ? claims['iat'] : now,
+    exp: typeof claims['exp'] === 'number' ? claims['exp'] : now,
+  };
+}
 
 // Built once, cached by userPoolId rather than on first call unconditionally.
 let cognitoVerifier: ReturnType<typeof CognitoJwtVerifier.create> | null = null;
@@ -38,7 +125,7 @@ async function verifyCognitoJWT(
 
   return {
     sub: externalId, // NOT claims.sub — Cognito's own sub is unrelated to ForumKit's external_id
-    name: (claims['name'] as string) ?? (claims['email'] as string) ?? 'Member',
+    name: (claims['name'] as string) ?? (claims['email'] as string) ?? '',
     email: (claims['email'] as string) ?? '',
     role: 'member', // matches the current host-JWT bridge's existing default
     iat: claims.iat,
@@ -68,10 +155,15 @@ async function resolveCognitoForumId(
 // turn that into a 401.
 async function authenticateViaCognito(
   token: string,
-  verifier: NonNullable<ReturnType<typeof getCognitoVerifier>>,
+  verifier: ReturnType<typeof getCognitoVerifier>,
   request: FastifyRequest,
 ): Promise<HostJWTPayload> {
-  const payload = await verifyCognitoJWT(token, verifier);
+  // the auth service when configured, otherwise the configured user pool directly.
+  const authService = authVerifySettings(request.server.config);
+  let payload: Omit<HostJWTPayload, 'forumId'>;
+  if (authService) payload = await verifyViaAuthService(token, authService);
+  else if (verifier) payload = await verifyCognitoJWT(token, verifier);
+  else throw new Error('No Cognito verification configured');
   const forumId =
     (await resolveCognitoForumId(request.server.db, payload.sub)) ??
     (request.body as { forumId?: string } | undefined)?.forumId;
@@ -155,16 +247,13 @@ export async function authenticate(
       });
     }
     request.jwtPayload = session;
-  } else if (cognito && iss?.startsWith('https://cognito-idp.')) {
+  } else if ((cognito || authVerifySettings(request.server.config)) && iss?.startsWith('https://cognito-idp.')) {
     try {
       request.jwtPayload = await authenticateViaCognito(token, cognito, request);
     } catch (err) {
       request.log.warn({ err }, 'Cognito token rejected');
-      return reply.status(401).send({
-        error: 'invalid_token',
-        message: 'Token is invalid or has expired',
-        statusCode: 401,
-      });
+      const failure = authFailureResponse(err);
+      return reply.status(failure.statusCode).send(failure);
     }
   } else {
     try {
@@ -211,12 +300,13 @@ export async function optionalAuthenticate(
       return reply.status(401).send({ error: 'invalid_token', message: 'Token is invalid or has expired', statusCode: 401 });
     }
     request.jwtPayload = session;
-  } else if (cognito && iss?.startsWith('https://cognito-idp.')) {
+  } else if ((cognito || authVerifySettings(request.server.config)) && iss?.startsWith('https://cognito-idp.')) {
     try {
       request.jwtPayload = await authenticateViaCognito(token, cognito, request);
     } catch (err) {
       request.log.warn({ err }, 'Cognito token rejected');
-      return reply.status(401).send({ error: 'invalid_token', message: 'Token is invalid or has expired', statusCode: 401 });
+      const failure = authFailureResponse(err);
+      return reply.status(failure.statusCode).send(failure);
     }
   } else {
     try {

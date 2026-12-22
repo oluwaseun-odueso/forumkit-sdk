@@ -1,12 +1,12 @@
 import { createContext, useContext, useReducer, useCallback, useEffect, useRef, type ReactNode } from 'react';
-import { fmtRelativeTime, threadToFeedRow, commentsToCommentTree } from '@forumkit/shared';
+import { fmtRelativeTime, threadToFeedRow, commentsToCommentTree, commentToNode, createRealtimeClient, type RealtimeClient } from '@forumkit/shared';
 import {
   type FeedPost, type CommentNodeData, type RailItem,
 } from '../data/fixtures';
 import type {
   SimilarThread, Thread, Comment, VoteCounts, ForumConfig, RelatedThreadForRail, TopWindow,
   ProfileActivityItem, ProfileActivityScope, ProfileActivitySort, ProfileActivityContentType,
-  Draft, DraftContent, SearchResult, NotificationPrefs, UserRole,
+  Draft, DraftContent, SearchResult, NotificationPrefs, UserRole, WSMessage,
 } from '@forumkit/types';
 import { searchThreads as apiSearchThreads } from '../api/search';
 import { getUnreadCount as apiGetUnreadCount } from '../api/notifications';
@@ -261,6 +261,7 @@ type Action =
   | { type: 'SET_ACCEPTED_ANSWER'; commentId: string | null }
   | { type: 'POST_DELETED'; postId: string }
   | { type: 'COMMENT_DELETED'; commentId: string }
+  | { type: 'LIVE_MESSAGE'; message: WSMessage }
   | { type: 'SET_POST_VOTE'; postId: string; voteCounts: VoteCounts; myVote: 1 | -1 | null }
   | { type: 'SET_COMMENT_VOTE'; commentId: string; voteCounts: VoteCounts; myVote: 1 | -1 | null }
   | { type: 'SET_COMMENT_SORT'; sort: CommentSort }
@@ -406,6 +407,80 @@ function insertReply(list: CommentNodeData[], parentId: string | null, node: Com
   return list.map(c => c.id === parentId
     ? { ...c, replies: [node, ...c.replies] }
     : { ...c, replies: insertReply(c.replies, parentId, node) });
+}
+
+function hasComment(list: CommentNodeData[], id: string): boolean {
+  return list.some(c => c.id === id || hasComment(c.replies, id));
+}
+
+function patchAuthor(list: CommentNodeData[], userId: string, name: string, avatarUrl: string | null): CommentNodeData[] {
+  return list.map(c => ({
+    ...c,
+    ...(c.authorId === userId ? { author: name, authorAvatarUrl: avatarUrl } : {}),
+    replies: patchAuthor(c.replies, userId, name, avatarUrl),
+  }));
+}
+
+// Applies a pushed event. Only shared data is touched: the viewer's own vote
+// and saved state are never overwritten.
+function applyLiveMessage(state: State, message: WSMessage): State {
+  switch (message.type) {
+    case 'comment.created': {
+      const c = message.payload;
+      if (c.threadId !== state.thread.activePostId || hasComment(state.comments, c.id)) return state;
+      return { ...state, comments: insertReply(state.comments, c.parentCommentId, commentToNode(c)) };
+    }
+    case 'comment.updated':
+      return { ...state, comments: mapComment(state.comments, message.payload.id, c => ({ ...c, body: message.payload.body })) };
+    case 'comment.deleted':
+      return { ...state, comments: removeComment(state.comments, message.payload.commentId) };
+    case 'vote.updated': {
+      const { targetType, targetId, voteCounts } = message.payload;
+      if (targetType === 'comment') {
+        return { ...state, comments: mapComment(state.comments, targetId, c => ({ ...c, voteCounts, votes: netVotes(voteCounts) })) };
+      }
+      const apply = (p: FeedPost): FeedPost => ({ ...p, voteCounts, votes: netVotes(voteCounts) });
+      return {
+        ...state,
+        posts: state.posts.map(p => (p.id === targetId ? apply(p) : p)),
+        profile: { ...state.profile, activityItems: mapActivityThread(state.profile.activityItems, targetId, apply) },
+      };
+    }
+    case 'thread.created': {
+      const listsNewest = state.feed.sort === 'New' && state.feed.tagName === null;
+      if (!listsNewest || state.posts.some(p => p.id === message.payload.id)) return state;
+      return { ...state, posts: [threadToFeedPost(message.payload), ...state.posts] };
+    }
+    case 'thread.updated':
+      return {
+        ...state,
+        posts: state.posts.map(p => (p.id === message.payload.id
+          ? { ...p, title: message.payload.title, body: message.payload.body }
+          : p)),
+      };
+    case 'thread.deleted':
+      return {
+        ...state,
+        posts: state.posts.filter(p => p.id !== message.payload.threadId),
+        profile: { ...state.profile, activityItems: removeActivityThread(state.profile.activityItems, message.payload.threadId) },
+      };
+    case 'thread.stats':
+      return {
+        ...state,
+        posts: state.posts.map(p => (p.id === message.payload.threadId ? { ...p, commentCount: message.payload.commentCount } : p)),
+      };
+    case 'user.updated': {
+      const { userId, displayName, avatarUrl } = message.payload;
+      return {
+        ...state,
+        posts: state.posts.map(p => (p.authorId === userId ? { ...p, author: displayName, authorAvatarUrl: avatarUrl } : p)),
+        comments: patchAuthor(state.comments, userId, displayName, avatarUrl),
+        profile: state.profile.id === userId ? { ...state.profile, displayName, avatarUrl } : state.profile,
+      };
+    }
+    default:
+      return state;
+  }
 }
 
 function nextVote(current: VoteDir, clicked: VoteDir): VoteDir {
@@ -763,6 +838,8 @@ function reducer(state: State, action: Action): State {
         ...state,
         comments: removeComment(state.comments, action.commentId),
       };
+    case 'LIVE_MESSAGE':
+      return applyLiveMessage(state, action.message);
     case 'SET_POST_VOTE':
       return {
         ...state,
@@ -806,6 +883,8 @@ function reducer(state: State, action: Action): State {
       };
     }
     case 'REPLY_SUBMITTED':
+      // The live event for our own comment can land first.
+      if (hasComment(state.comments, action.comment.id)) return state;
       return { ...state, comments: insertReply(state.comments, action.parentId, action.comment) };
     case 'COMMENT_EDITED':
       return { ...state, comments: mapComment(state.comments, action.commentId, c => ({ ...c, body: action.body })) };
@@ -893,7 +972,7 @@ function reducer(state: State, action: Action): State {
       return {
         ...state,
         view: 'feed',
-        posts: [action.post, ...state.posts],
+        posts: state.posts.some(p => p.id === action.post.id) ? state.posts : [action.post, ...state.posts],
         composer: { ...state.composer, open: false, submitting: false, error: null },
       };
     case 'SUBMIT_COMPOSER_ERROR':
@@ -1136,11 +1215,18 @@ function reducer(state: State, action: Action): State {
 let _nextFileId = 1;
 function nextFileId(): number { return _nextFileId++; }
 
+function seedProfile(seed: { displayName: string; avatarUrl: string | null } | null): State {
+  return seed
+    ? { ...initialState, profile: { ...initialState.profile, displayName: seed.displayName, avatarUrl: seed.avatarUrl } }
+    : initialState;
+}
+
 // ─── Hook ────────────────────────────────────────────────────────────────────
 
 function useForumStateInternal() {
-  const [state, dispatch] = useReducer(reducer, initialState);
   const session = useSession();
+  // Seeded from the session response so the first paint has the real name and picture.
+  const [state, dispatch] = useReducer(reducer, session.profile, seedProfile);
   const forumId = session.forumId;
   const sessionToken = session.sessionToken ?? undefined;
   const themeHost = useContext(ThemeHostContext);
@@ -2130,6 +2216,53 @@ function useForumStateInternal() {
       console.error('[useForum] thread/comments fetch failed', err);
     });
   }, [state.thread.activePostId, sessionToken, forumId]);
+
+  // ─── Live updates: one socket per session, plus a room for the open thread ───
+
+  const realtimeRef = useRef<RealtimeClient | null>(null);
+  const resyncRef = useRef<() => void>(() => {});
+  resyncRef.current = () => {
+    if (!sessionToken || !forumId) return;
+    void apiListThreads(forumId, sessionToken, {
+      sort: FEED_SORT_TO_QUERY[state.feed.sort],
+      tagName: state.feed.tagName ?? undefined,
+      topWindow: state.feed.topWindow,
+      page: 1,
+      limit: FEED_PAGE_SIZE,
+    }).then(result => {
+      dispatch({ type: 'SET_POSTS', posts: result.threads.map(t => threadToFeedPost(t)), hasMore: result.page * result.limit < result.total });
+    }).catch(() => {});
+    const threadId = state.thread.activePostId;
+    if (!threadId) return;
+    void apiGetThread(forumId, threadId, sessionToken).then(({ thread, comments: raw }) => {
+      dispatch({ type: 'THREAD_LOADED', post: threadToFeedPost(thread), comments: commentsToCommentTree(raw) });
+    }).catch(() => {});
+  };
+
+  const hasSession = Boolean(sessionToken);
+  useEffect(() => {
+    if (!hasSession || !forumId) return;
+    const base = (session.apiUrl || window.location.origin).replace(/^http/, 'ws');
+    const client = createRealtimeClient({
+      url: `${base}/forums/${forumId}/ws`,
+      onMessage: message => dispatch({ type: 'LIVE_MESSAGE', message }),
+      onResync: () => resyncRef.current(),
+    });
+    realtimeRef.current = client;
+    const onVisible = () => { if (document.visibilityState === 'visible') client.recheck(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      client.stop();
+      realtimeRef.current = null;
+    };
+  }, [hasSession, forumId, session.apiUrl]);
+
+  useEffect(() => {
+    const threadId = state.thread.activePostId;
+    if (!hasSession || !threadId) return;
+    return realtimeRef.current?.subscribeToThread(threadId);
+  }, [hasSession, forumId, session.apiUrl, state.thread.activePostId]);
 
   // ─── Derived data ──────────────────────────────────────────────────────────
 

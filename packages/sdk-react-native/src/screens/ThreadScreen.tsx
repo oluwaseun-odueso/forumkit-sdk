@@ -7,13 +7,14 @@ import {
   updateThread, deleteThread, reportThread, reportComment, shareThreadWithUsers,
   voteOnThread, removeVoteFromThread, voteOnComment, removeVoteFromComment,
   saveComment, unsaveComment, saveThread, unsaveThread, commentsToCommentTree, filterComments, fmtRelativeTime,
-  buildGiphyMarkdown,
+  buildGiphyMarkdown, applyLiveToThread, applyLiveToComments,
   type CommentNode,
 } from '@forumkit/shared';
 import type { Thread, Comment, VoteDirection, GifResult } from '@forumkit/types';
 import { useSession } from '../session/SessionContext';
 import { useTheme } from '../theme/ThemeContext';
 import { applyVote, nextVoteDir } from '../lib/vote';
+import { useLiveMessages, useLiveResync, useLiveThread } from '../realtime/RealtimeContext';
 import { useThreadSync, type ThreadSyncPatch, type CommentSyncPatch } from '../sync/ThreadSyncContext';
 import Shell, { useShell } from '../navigation/Shell';
 import { useScrollCollapse } from '../lib/useScrollCollapse';
@@ -186,6 +187,18 @@ export default function ThreadScreen() {
 
   const { threadPatches, commentPatches, patchThread, patchComment } = useThreadSync();
 
+  useLiveThread(threadId);
+  useLiveMessages(message => {
+    setThread(t => (t ? applyLiveToThread(t, message) : t));
+    setComments(cs => applyLiveToComments(cs, message, threadId));
+  });
+  useLiveResync(() => {
+    if (!token) return;
+    void getThread(apiUrl, forumId, threadId, token)
+      .then(res => { setThread(res.thread); setComments(res.comments); })
+      .catch(() => {});
+  });
+
   // Pick up patches broadcast by other screens (e.g. a vote/save cast from
   // Feed, or from this same thread mounted twice) for this thread and its
   // comments. myVote uses !== undefined, not != null, since null is itself a
@@ -260,7 +273,7 @@ export default function ThreadScreen() {
     async onReplySubmit(parentId, body, attachmentIds) {
       if (!token) return;
       const created = await createReply(apiUrl, threadId, { body, parentCommentId: parentId, attachmentIds }, token);
-      setComments(cs => [...cs, created]);
+      setComments(cs => (cs.some(c => c.id === created.id) ? cs : [...cs, created]));
       const next = (thread?.commentCount ?? comments.length) + 1;
       setThread(t => (t ? { ...t, commentCount: next } : t));
       patchThread(threadId, { commentCount: next });

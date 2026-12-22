@@ -27,28 +27,30 @@ function netVotes(v?: VoteCounts): number {
   return (v?.up ?? 0) - (v?.down ?? 0);
 }
 
+export function commentToNode(p: Comment): CommentNode {
+  const voteCounts = p.voteCounts ?? { up: 0, down: 0 };
+  return {
+    id: p.id,
+    authorId: p.authorId,
+    author: p.authorDisplayName ?? 'Member',
+    authorAvatarUrl: p.authorAvatarUrl ?? null,
+    time: fmtRelativeTime(p.createdAt),
+    body: p.body,
+    votes: netVotes(voteCounts),
+    voteCounts,
+    myVote: p.myVote ?? null,
+    isSaved: p.isSaved ?? false,
+    isAcceptedAnswer: p.isAcceptedAnswer,
+    attachments: p.attachments ?? [],
+    replies: [],
+  };
+}
+
 export function commentsToCommentTree(comments: Comment[]): CommentNode[] {
   const byId = new Map<string, CommentNode>();
   const roots: CommentNode[] = [];
 
-  for (const p of comments) {
-    const voteCounts = p.voteCounts ?? { up: 0, down: 0 };
-    byId.set(p.id, {
-      id: p.id,
-      authorId: p.authorId,
-      author: p.authorDisplayName ?? 'Member',
-      authorAvatarUrl: p.authorAvatarUrl ?? null,
-      time: fmtRelativeTime(p.createdAt),
-      body: p.body,
-      votes: netVotes(voteCounts),
-      voteCounts,
-      myVote: p.myVote ?? null,
-      isSaved: p.isSaved ?? false,
-      isAcceptedAnswer: p.isAcceptedAnswer,
-      attachments: p.attachments ?? [],
-      replies: [],
-    });
-  }
+  for (const p of comments) byId.set(p.id, commentToNode(p));
 
   for (const p of comments) {
     const node = byId.get(p.id);

@@ -5,6 +5,7 @@ import * as storageService from '../services/storage';
 import type { StorageError } from '../services/storage';
 import * as attachmentRepo from '../repositories/attachment';
 import { rawAttachmentUrl } from '../lib/attachment-url';
+import { getForumById } from '../repositories/forum';
 import type { UploadUrlResponse } from '@forumkit/types';
 
 // ── Schemas ───────────────────────────────────────────────────────────
@@ -73,6 +74,17 @@ export async function attachmentsRoutes(app: FastifyInstance): Promise<void> {
         message: 'Call POST /auth/session before uploading',
         statusCode: 401,
       });
+    }
+
+    if (parsed.data.purpose === 'avatar') {
+      const forum = await getForumById(request.server.db, forumId);
+      if (forum?.config.identity?.avatar === 'host') {
+        return reply.status(422).send({
+          error: 'profile_field_host_managed',
+          message: 'The profile picture is managed by the host app',
+          statusCode: 422,
+        });
+      }
     }
 
     const result = await storageService.requestUpload(

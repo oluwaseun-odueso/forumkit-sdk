@@ -1,4 +1,4 @@
-import { jest, describe, it, expect, beforeEach } from '@jest/globals';
+import { jest, describe, it, expect, beforeEach, afterAll } from '@jest/globals';
 import type { FastifyRequest, FastifyReply } from 'fastify';
 
 // Mocked before the module under test is imported — this test exercises
@@ -24,7 +24,9 @@ const VALID_CLAIMS = {
   exp: Math.floor(Date.now() / 1000) + 600,
 };
 
-const COGNITO_ISS = `https://cognito-idp.us-east-1.amazonaws.com/${TEST_USER_POOL_ID}`;
+const AUTH_VERIFY_URL = 'https://auth.test';
+
+const COGNITO_ISS =`https://cognito-idp.us-east-1.amazonaws.com/${TEST_USER_POOL_ID}`;
 
 function makeCognitoToken(claims: object = {}): string {
   const header = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
@@ -38,6 +40,7 @@ function makeCognitoToken(claims: object = {}): string {
 function makeRequest(opts: {
   token?: string;
   cognitoUserPoolId?: string | null;
+  authService?: boolean;
   dbRows?: { forum_id: string }[];
   body?: unknown;
 }) {
@@ -52,6 +55,8 @@ function makeRequest(opts: {
         // "not configured") must not fall back to the default.
         cognitoUserPoolId: 'cognitoUserPoolId' in opts ? opts.cognitoUserPoolId : TEST_USER_POOL_ID,
         cognitoClientId: 'test-client-id',
+        authVerifyUrl: opts.authService ? AUTH_VERIFY_URL : null,
+        authVerifyServiceToken: opts.authService ? 'test-service-token' : null,
       },
       db,
     },
@@ -164,5 +169,98 @@ describe('optionalAuthenticate — Cognito', () => {
     await optionalAuthenticate(req, reply);
     expect(req.jwtPayload).toBeUndefined();
     expect(reply.statusCode).toBe(200);
+  });
+});
+
+describe('authenticate — Cognito via auth service', () => {
+  const realFetch = globalThis.fetch;
+  const fetchMock = jest.fn<typeof fetch>();
+
+  const respond = (status: number, body: unknown) =>
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(body), { status }));
+
+  beforeEach(() => {
+    fetchMock.mockReset();
+    globalThis.fetch = fetchMock;
+  });
+
+  afterAll(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  it('uses the user id from the auth service, not the token claims', async () => {
+    respond(200, { issuer: COGNITO_ISS, sub: 'cognito-sub', userId: 'host-user-7' });
+    const req = makeRequest({
+      token: makeCognitoToken({ name: 'Alice', email: 'alice@example.test' }),
+      authService: true,
+      dbRows: [{ forum_id: 'forum-existing' }],
+    });
+    const reply = makeReply();
+    await authenticate(req, reply);
+
+    expect(reply.statusCode).toBe(200);
+    const payload = req.jwtPayload as { sub: string; name: string; email: string; forumId: string };
+    expect(payload.sub).toBe('host-user-7');
+    expect(payload.name).toBe('Alice');
+    expect(payload.email).toBe('alice@example.test');
+    expect(payload.forumId).toBe('forum-existing');
+    expect(verify).not.toHaveBeenCalled(); // the direct Cognito check is skipped
+  });
+
+  it('calls verify with the service token and the user access token', async () => {
+    respond(200, { userId: 'host-user-7' });
+    const token = makeCognitoToken();
+    await authenticate(makeRequest({ token, authService: true, dbRows: [{ forum_id: 'f' }] }), makeReply());
+
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe(`${AUTH_VERIFY_URL}/v1/session/verify`);
+    expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer test-service-token');
+    expect(JSON.parse(String(init?.body))).toEqual({ accessToken: token });
+  });
+
+  it('never uses the email as the display name', async () => {
+    respond(200, { userId: 'host-user-7' });
+    const req = makeRequest({
+      token: makeCognitoToken({ name: undefined, email: 'alice@example.test' }),
+      authService: true,
+      dbRows: [{ forum_id: 'f' }],
+    });
+    await authenticate(req, makeReply());
+    expect((req.jwtPayload as { name: string }).name).toBe('');
+  });
+
+  it.each([
+    ['rejects the token', 401, { error: 'invalid_token' }, 401, 'invalid_token'],
+    ['says the user has no linked account', 403, { error: 'identity_not_linked' }, 403, 'identity_not_linked'],
+    ['answers 5xx', 503, { error: 'provider_unavailable' }, 503, 'auth_unavailable'],
+    ['answers without a userId', 200, {}, 503, 'auth_unavailable'],
+  ])('maps the failure when the auth service %s', async (_case, status, body, expectedStatus, expectedError) => {
+    respond(status, body);
+    const reply = makeReply();
+    await authenticate(makeRequest({ token: makeCognitoToken(), authService: true, dbRows: [{ forum_id: 'f' }] }), reply);
+    expect(reply.statusCode).toBe(expectedStatus);
+    expect((reply.body as { error: string }).error).toBe(expectedError);
+  });
+
+  it('returns 503, not 401, when the auth service cannot be reached', async () => {
+    fetchMock.mockRejectedValueOnce(new Error('connect ECONNREFUSED'));
+    const reply = makeReply();
+    await authenticate(makeRequest({ token: makeCognitoToken(), authService: true, dbRows: [{ forum_id: 'f' }] }), reply);
+    expect(reply.statusCode).toBe(503);
+    expect((reply.body as { error: string }).error).toBe('auth_unavailable');
+  });
+
+  it('works with the auth service even when no Cognito pool is configured', async () => {
+    respond(200, { userId: 'host-user-7' });
+    const req = makeRequest({
+      token: makeCognitoToken(),
+      cognitoUserPoolId: null,
+      authService: true,
+      dbRows: [{ forum_id: 'f' }],
+    });
+    const reply = makeReply();
+    await authenticate(req, reply);
+    expect(reply.statusCode).toBe(200);
+    expect((req.jwtPayload as { sub: string }).sub).toBe('host-user-7');
   });
 });

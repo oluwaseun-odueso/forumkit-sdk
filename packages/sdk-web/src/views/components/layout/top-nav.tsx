@@ -53,7 +53,7 @@ export default function TopNav({
   const [history, setHistory] = useState<string[]>(() => loadSearchHistory());
 
   const showTag = !!(scopeTag && tagActive);
-  const placeholder = showTag ? `Search in u/${scopeTag}` : 'Find anything';
+  const placeholder = showTag ? `Search in ${scopeTag}` : 'Find anything';
 
   function handleSubmit(query: string) {
     saveSearchHistory(query);
@@ -73,7 +73,7 @@ export default function TopNav({
           <SearchIcon size={compact ? 18 : 20} />
           {showTag && (
             <span className="fk-topnav-scope-tag">
-              u/{scopeTag}
+              {scopeTag}
               <button
                 type="button"
                 className="fk-topnav-scope-tag-clear"

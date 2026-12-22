@@ -22,6 +22,11 @@ import NotificationSettingsModal from './components/shared/notification-settings
 // 2147483647 (max signed 32-bit int) is the same convention widgets like
 // Intercom's use for exactly this reason.
 const FULLSCREEN_STYLE = { position: 'fixed', inset: 0, zIndex: 2147483647 } as const;
+const RECONNECTING_STYLE = {
+  position: 'fixed', top: 8, left: '50%', transform: 'translateX(-50%)', zIndex: 2147483647,
+  padding: '4px 12px', borderRadius: 999, fontSize: 12, background: 'rgba(0,0,0,0.75)', color: '#fff',
+  pointerEvents: 'none',
+} as const;
 
 function Router() {
   const {
@@ -92,7 +97,12 @@ function SessionGate({ children }: { children: ReactNode }) {
   if (session.status === 'error') {
     return <div style={FULLSCREEN_STYLE}>Failed to connect: {session.error}</div>;
   }
-  return <>{children}</>;
+  return (
+    <>
+      {session.refreshFailed && <div role="status" style={RECONNECTING_STYLE}>Reconnecting…</div>}
+      {children}
+    </>
+  );
 }
 
 export function App({ config }: { config: ForumKitConfig }) {

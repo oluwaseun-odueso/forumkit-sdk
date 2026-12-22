@@ -2,6 +2,19 @@ import type { FastifyInstance } from 'fastify';
 import type { HostJWTPayload, UserRole } from '@forumkit/types';
 import { authenticate } from '../middleware/auth';
 import { signSessionToken } from '../lib/session';
+import { resolveMediaUrl } from '../lib/attachment-url';
+import { publish, forumRoom } from '../lib/realtime';
+import * as userRepo from '../repositories/user';
+import { getForumById } from '../repositories/forum';
+import { isHostManaged, syncHostIdentity } from '../services/host-identity';
+import type { ForumIdentityConfig } from '@forumkit/types';
+
+const IDENTITY_SYNC_BUDGET_MS = 6000;
+const USER_IDENTITY: ForumIdentityConfig = { displayName: 'user', avatar: 'user' };
+
+function bearerToken(header: string | undefined): string | null {
+  return header?.startsWith('Bearer ') ? header.slice(7) : null;
+}
 
 export async function authRoutes(app: FastifyInstance): Promise<void> {
   /**
@@ -24,24 +37,34 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
       }
       const payload = rawPayload as HostJWTPayload;
 
-      type UserRow = { id: string; role: string; banned_at: Date | null };
+      type UserRow = {
+        id: string;
+        role: string;
+        banned_at: Date | null;
+        display_name: string;
+        avatar_url: string | null;
+      };
 
-      // Upsert user from JWT claims
+      // Upsert from JWT claims. The name syncs only until the user edits it,
+      // and an empty claim never overwrites an existing name.
       const user = await request.server.db<UserRow[]>`
         INSERT INTO users (external_id, forum_id, display_name, email, role)
         VALUES (
           ${payload.sub},
           ${payload.forumId},
-          ${payload.name},
+          COALESCE(NULLIF(${payload.name}::text, ''), 'Member'),
           ${payload.email},
           ${payload.role}
         )
         ON CONFLICT (external_id, forum_id)
         DO UPDATE SET
-          display_name = EXCLUDED.display_name,
+          display_name = CASE
+            WHEN users.display_name_customised THEN users.display_name
+            ELSE COALESCE(NULLIF(${payload.name}::text, ''), users.display_name)
+          END,
           email        = EXCLUDED.email,
           role         = EXCLUDED.role
-        RETURNING id, role, banned_at
+        RETURNING id, role, banned_at, display_name, avatar_url
       `.then((rows) => rows[0]);
 
       if (!user) {
@@ -60,6 +83,39 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         });
       }
 
+      const forum = await getForumById(request.server.db, payload.forumId);
+      const identity = forum?.config.identity ?? USER_IDENTITY;
+      const accessToken = bearerToken(request.headers.authorization);
+      if (accessToken && isHostManaged(identity)) {
+        const sync = syncHostIdentity(
+          {
+            db: request.server.db,
+            storage: request.server.storage,
+            config: request.server.config,
+            fetchHostProfile: request.server.hostProfile,
+          },
+          { forumId: payload.forumId, userId: user.id, accessToken, identity },
+        );
+        // Bounded wait so sign-in never hangs on the host; the sync finishes in the background.
+        await Promise.race([sync, new Promise((resolve) => setTimeout(resolve, IDENTITY_SYNC_BUDGET_MS))]);
+        const refreshed = await userRepo.getHostIdentityState(request.server.db, user.id);
+        if (refreshed) {
+          const changed = refreshed.displayName !== user.display_name || refreshed.avatarPath !== user.avatar_url;
+          user.display_name = refreshed.displayName;
+          user.avatar_url = refreshed.avatarPath;
+          if (changed) {
+            publish(forumRoom(payload.forumId), {
+              type: 'user.updated',
+              payload: {
+                userId: user.id,
+                displayName: user.display_name,
+                avatarUrl: resolveMediaUrl(request.server.config.publicApiUrl, user.avatar_url),
+              },
+            });
+          }
+        }
+      }
+
       const sessionToken = signSessionToken(
         {
           sub: payload.sub,
@@ -75,6 +131,9 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         userId: user.id,
         role: user.role,
         expiresIn: request.server.config.sessionTtlMinutes * 60,
+        displayName: user.display_name,
+        avatarUrl: resolveMediaUrl(request.server.config.publicApiUrl, user.avatar_url),
+        identity,
       });
     },
   );

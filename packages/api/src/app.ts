@@ -7,6 +7,8 @@ import type { Config } from './config';
 import type { DB } from './db';
 import { buildAdapters } from '@forumkit/ai';
 import { buildStorageAdapter } from '@forumkit/storage';
+import { realtimeRoutes } from './routes/realtime';
+import { buildHostProfileFetcher } from './lib/host-profile';
 
 const require = createRequire(import.meta.url);
 import { authRoutes } from './routes/auth';
@@ -54,6 +56,7 @@ export async function buildApp(config: Config, db: DB): Promise<ReturnType<typeo
   app.decorate('config', config);
   app.decorate('ai', await buildAdapters(config));
   app.decorate('storage', await buildStorageAdapter(config));
+  app.decorate('hostProfile', buildHostProfileFetcher(config));
 
   // ── Routes ───────────────────────────────────────────────────────
   await app.register(authRoutes, { prefix: '/auth' });
@@ -66,6 +69,7 @@ export async function buildApp(config: Config, db: DB): Promise<ReturnType<typeo
   await app.register(moderationRoutes, { prefix: '/moderation' });
   await app.register(attachmentsRoutes, { prefix: '/forums' });
   await app.register(usersRoutes, { prefix: '/forums' });
+  await app.register(realtimeRoutes, { prefix: '/forums' });
   await app.register(draftsRoutes, { prefix: '/forums' });
   await app.register(notificationsRoutes, { prefix: '/forums' });
   await app.register(gifsRoutes, { prefix: '/forums' });

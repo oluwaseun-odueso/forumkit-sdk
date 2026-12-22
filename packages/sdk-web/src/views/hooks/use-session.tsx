@@ -1,145 +1,90 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { ForumKitConfig } from '@forumkit/types';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { ForumIdentityConfig, ForumKitConfig } from '@forumkit/types';
 import { createSession } from '../api/auth';
-import { setTokenRefresher } from '@forumkit/shared';
+import { createSessionRenewer, setTokenRefresher } from '@forumkit/shared';
 
-type SessionState =
-  | { status: 'loading'; forumId: string; apiUrl: string; sessionToken: null; error: null; onLogout: (() => void) | undefined; platform: 'web' | 'native' }
-  | { status: 'ready'; forumId: string; apiUrl: string; sessionToken: string; error: null; onLogout: (() => void) | undefined; platform: 'web' | 'native' }
-  | { status: 'error'; forumId: string; apiUrl: string; sessionToken: null; error: string; onLogout: (() => void) | undefined; platform: 'web' | 'native' };
+type SessionBase =
+  | { status: 'loading'; forumId: string; apiUrl: string; sessionToken: null; error: null }
+  | { status: 'ready'; forumId: string; apiUrl: string; sessionToken: string; error: null }
+  | { status: 'error'; forumId: string; apiUrl: string; sessionToken: null; error: string };
+
+export type SessionState = SessionBase & {
+  onLogout: (() => void) | undefined;
+  platform: 'web' | 'native';
+  // A renewal failed; the forum stays up and retries in the background.
+  refreshFailed: boolean;
+  // Own name/picture from the session response; null on older API servers.
+  profile: { displayName: string; avatarUrl: string | null } | null;
+  // Which profile fields the host app owns; the UI hides their editors.
+  identity: ForumIdentityConfig;
+};
+
+const USER_IDENTITY: ForumIdentityConfig = { displayName: 'user', avatar: 'user' };
 
 const SessionContext = createContext<SessionState | null>(null);
-
-// Decodes a JWT's exp claim without verifying it — the token was either
-// just handed to us by the host or already accepted by the backend, not
-// something we need to re-check here, just read a field from.
-function decodeExp(token: string): number | null {
-  try {
-    const payload = token.split('.')[1];
-    return payload ? (JSON.parse(atob(payload)).exp ?? null) : null;
-  } catch {
-    return null;
-  }
-}
 
 export function SessionProvider({ config, children }: { config: ForumKitConfig; children: ReactNode }) {
   const apiUrl = config.apiUrl ?? '';
   const platform = config.platform ?? 'web';
   const direct = config.useHostTokenDirectly ?? false;
-  const [state, setState] = useState<SessionState>({
-    status: 'loading', forumId: config.forumId, apiUrl, sessionToken: null, error: null, onLogout: config.onLogout, platform,
+  const [base, setBase] = useState<SessionBase>({
+    status: 'loading', forumId: config.forumId, apiUrl, sessionToken: null, error: null,
   });
-  // Wall-clock expiry time of the current token — used by the visibilitychange
-  // handler to decide whether a refresh is needed when the tab comes back to
-  // the foreground (same pattern as mobile's AppState listener + expiresAtRef).
-  const expiresAtRef = useRef<number>(0);
+  const [refreshFailed, setRefreshFailed] = useState(false);
+  const [profile, setProfile] = useState<SessionState['profile']>(null);
+  const [identity, setIdentity] = useState<ForumIdentityConfig>(USER_IDENTITY);
+  // Latest config for the renewer's callbacks, so a new getToken identity doesn't restart it.
+  const configRef = useRef(config);
+  configRef.current = config;
 
   useEffect(() => {
-    let cancelled = false;
-    let refreshTimer: ReturnType<typeof setTimeout> | null = null;
-    let retryTimer: ReturnType<typeof setTimeout> | null = null;
-    const RETRY_DELAY_MS = 15000;
+    const { forumId } = config;
+    setBase(s => (s.status === 'ready' && s.forumId === forumId && s.apiUrl === apiUrl
+      ? s
+      : { status: 'loading', forumId, apiUrl, sessionToken: null, error: null }));
 
-    // The session token (unlike the host JWT) is short-lived — SESSION_TTL_MINUTES,
-    // 15 min by default — and nothing was ever renewing it, so every authenticated
-    // request silently started 401ing once a page had been open that long. Refreshing
-    // at 80% of the TTL keeps a live token in place with margin to spare, rather than
-    // racing the exact expiry instant.
-    function scheduleRefresh(expiresIn: number) {
-      if (cancelled) return;
-      expiresAtRef.current = Date.now() + expiresIn * 1000;
-      refreshTimer = setTimeout(() => { void refresh(true); }, expiresIn * 1000 * 0.8);
-    }
+    const renewer = createSessionRenewer({
+      // The first call uses the token the host just handed us; later calls need a fresh one.
+      fetchHostToken: (isRenewal) => (isRenewal && configRef.current.getToken
+        ? configRef.current.getToken()
+        : Promise.resolve(configRef.current.token)),
+      exchange: (hostToken) => createSession(apiUrl, hostToken, forumId),
+      direct,
+      onSession: ({ sessionToken, result }) => {
+        setRefreshFailed(false);
+        setIdentity(result.identity ?? USER_IDENTITY);
+        if (result.displayName !== undefined) setProfile({ displayName: result.displayName, avatarUrl: result.avatarUrl ?? null });
+        setBase({ status: 'ready', forumId, apiUrl, sessionToken, error: null });
+      },
+      onFailure: (err) => {
+        console.warn('[forumkit] session refresh failed', err);
+        setRefreshFailed(true);
+        const message = err instanceof Error ? err.message : 'Failed to create session';
+        setBase(s => (s.status === 'ready' ? s : { status: 'error', forumId, apiUrl, sessionToken: null, error: message }));
+      },
+    });
 
-    // isRenewal is false only for the very first call, made right after
-    // mount — `config.token` is already fresh there (the host just minted
-    // it for this render), so calling getToken() again would just be a
-    // redundant extra fetch. Every later call (the 80%-of-TTL timer, a
-    // failed-refresh retry, or the tab-foreground check below) is a genuine
-    // renewal, and needs getToken() when the host provides one: a properly
-    // short-lived host token will already be expired by the time this
-    // session token needs renewing, so re-presenting the same original
-    // token to the exchange endpoint is guaranteed to 401 past that point.
-    // Falls back to the static token when the host hasn't implemented
-    // getToken (previous behaviour — renewal just stops once that token
-    // expires).
-    let refreshPromise: Promise<string | null> | null = null;
-
-    // Collapses concurrent callers (the 80%-TTL timer, the visibilitychange
-    // resume check, and any number of simultaneously-401ing API calls
-    // retrying through authedFetch below) into one network round trip
-    // instead of one each. Returns the new token so authedFetch's
-    // retry-once-on-401 can use it directly.
-    function refresh(isRenewal = false): Promise<string | null> {
-      if (refreshPromise) return refreshPromise;
-      const tokenPromise = isRenewal && config.getToken ? config.getToken() : Promise.resolve(config.token);
-      refreshPromise = tokenPromise
-        .then(async hostToken => {
-          const result = await createSession(apiUrl, hostToken, config.forumId);
-          return { hostToken, result };
-        })
-        .then(({ hostToken, result }) => {
-          if (cancelled) return null;
-          // direct mode: re-present the host token itself on every request
-          // instead of ForumKit's own session token; scheduleRefresh then
-          // needs the host token's own exp, not ForumKit's session TTL.
-          const sessionToken = direct ? hostToken : result.sessionToken;
-          const hostExp = direct ? decodeExp(hostToken) : null;
-          const expiresIn = hostExp !== null ? hostExp - Date.now() / 1000 : result.expiresIn;
-          setState({ status: 'ready', forumId: config.forumId, apiUrl, sessionToken, error: null, onLogout: config.onLogout, platform });
-          scheduleRefresh(expiresIn);
-          return sessionToken;
-        })
-        .catch((err: unknown) => {
-          if (cancelled) return null;
-          const message = err instanceof Error ? err.message : 'Failed to create session';
-          setState({ status: 'error', forumId: config.forumId, apiUrl, sessionToken: null, error: message, onLogout: config.onLogout, platform });
-          // A transient failure (network blip, momentary server error)
-          // shouldn't end the session for good — scheduleRefresh was only
-          // ever called from the success path, so without this a single
-          // failed refresh permanently stopped renewal for the rest of the
-          // page's lifetime. Keep trying instead.
-          retryTimer = setTimeout(() => { void refresh(true); }, RETRY_DELAY_MS);
-          return null;
-        })
-        .finally(() => { refreshPromise = null; });
-      return refreshPromise;
-    }
-
-    // Re-arm on tab foreground — if the tab was hidden long enough for the
-    // token to expire (or nearly expire), refresh immediately; otherwise
-    // reschedule from the remaining TTL so the 80%-trigger stays accurate.
-    // Mirrors mobile's AppState 'active' listener in SessionContext.tsx.
     function handleVisibility() {
-      if (document.visibilityState !== 'visible') return;
-      const msRemaining = expiresAtRef.current - Date.now();
-      if (msRemaining <= 0) {
-        void refresh(true);
-      } else {
-        if (refreshTimer) clearTimeout(refreshTimer);
-        scheduleRefresh(msRemaining / 1000);
-      }
+      if (document.visibilityState === 'visible') renewer.recheck();
     }
 
     document.addEventListener('visibilitychange', handleVisibility);
-    setTokenRefresher(() => refresh(true));
-    setState({ status: 'loading', forumId: config.forumId, apiUrl, sessionToken: null, error: null, onLogout: config.onLogout, platform });
-    void refresh();
+    setTokenRefresher(() => renewer.refresh(true));
+    void renewer.refresh();
 
     return () => {
-      cancelled = true;
+      renewer.stop();
       document.removeEventListener('visibilitychange', handleVisibility);
       setTokenRefresher(null);
-      if (refreshTimer) clearTimeout(refreshTimer);
-      if (retryTimer) clearTimeout(retryTimer);
     };
-  }, [config.forumId, config.token, apiUrl, config.onLogout, platform]);
+  }, [config.forumId, config.token, apiUrl, direct]);
 
-  return (
-    <SessionContext.Provider value={state}>
-      {children}
-    </SessionContext.Provider>
+  const value = useMemo<SessionState>(
+    () => ({ ...base, onLogout: config.onLogout, platform, refreshFailed, profile, identity }),
+    [base, config.onLogout, platform, refreshFailed, profile, identity],
   );
+
+  return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }
 
 export function useSession(): SessionState {

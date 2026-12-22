@@ -180,11 +180,13 @@ function ProfileBody() {
           >
             <Avatar authorId={profile?.id} author={name} avatarUrl={profile?.avatarUrl} size={72} />
           </Pressable>
-          <Pressable onPress={() => void editImage('avatar')} disabled={imageUploading != null} style={[styles.avatarCam, { backgroundColor: tokens.accent }]}>
-            {imageUploading === 'avatar'
-              ? <ActivityIndicator size="small" color={tokens['accent-fg']} />
-              : <CameraIcon size={12} color={tokens['accent-fg']} />}
-          </Pressable>
+          {session.identity.avatar !== 'host' && (
+            <Pressable onPress={() => void editImage('avatar')} disabled={imageUploading != null} style={[styles.avatarCam, { backgroundColor: tokens.accent }]}>
+              {imageUploading === 'avatar'
+                ? <ActivityIndicator size="small" color={tokens['accent-fg']} />
+                : <CameraIcon size={12} color={tokens['accent-fg']} />}
+            </Pressable>
+          )}
         </View>
       </Pressable>
 
@@ -192,7 +194,6 @@ function ProfileBody() {
         <View style={styles.nameRow}>
           <View style={{ flex: 1 }}>
             <Text style={[styles.name, { color: tokens.text }]}>{name}</Text>
-            <Text style={[styles.handle, { color: tokens.muted }]}>/{name}</Text>
           </View>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Pressable onPress={openComposer} hitSlop={8} style={styles.editIconBtn}>
@@ -301,7 +302,6 @@ const styles = StyleSheet.create({
   avatarCam: { position: 'absolute', right: -2, bottom: -2, width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
   nameRow: { flexDirection: 'row', alignItems: 'flex-start' },
   name: { fontSize: 20, fontWeight: '800' },
-  handle: { fontSize: 13, marginTop: 2 },
   // No visible circle — just a same-sized invisible tap target around the icon.
   editIconBtn: { width: 32, height: 32, alignItems: 'center', justifyContent: 'center' },
   bio: { fontSize: 13.5, lineHeight: 20, marginTop: 12 },

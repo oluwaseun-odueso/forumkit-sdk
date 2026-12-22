@@ -5,6 +5,7 @@ import { Michroma_400Regular } from '@expo-google-fonts/michroma';
 import type { ForumKitConfig } from '@forumkit/types';
 import { ThemeProvider, useTheme } from './theme/ThemeContext';
 import { SessionProvider, useSession } from './session/SessionContext';
+import { RealtimeProvider } from './realtime/RealtimeContext';
 import { ThreadSyncProvider } from './sync/ThreadSyncContext';
 import RootNavigator from './navigation/RootNavigator';
 import Mascot from './components/Mascot';
@@ -38,7 +39,9 @@ export function ForumKit(config: ForumKitConfig) {
       <ThemeProvider config={config}>
         <SessionProvider config={config}>
           <ThreadSyncProvider>
-            <SessionGate />
+            <RealtimeProvider>
+              <SessionGate />
+            </RealtimeProvider>
           </ThreadSyncProvider>
         </SessionProvider>
       </ThemeProvider>
@@ -74,5 +77,16 @@ function SessionGate() {
     );
   }
 
-  return <RootNavigator />;
+  return (
+    <View style={{ flex: 1 }}>
+      <RootNavigator />
+      {session.refreshFailed && (
+        <View pointerEvents="none" style={{ position: 'absolute', top: 8, alignSelf: 'center' }}>
+          <Text style={{ color: '#fff', fontSize: 12, backgroundColor: 'rgba(0,0,0,0.75)', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 999, overflow: 'hidden' }}>
+            Reconnecting…
+          </Text>
+        </View>
+      )}
+    </View>
+  );
 }

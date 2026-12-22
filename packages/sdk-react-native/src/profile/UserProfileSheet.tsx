@@ -257,7 +257,6 @@ export default function UserProfileSheet({ userId, onClose }: {
               <View style={styles.nameRow}>
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.displayName, { color: tokens.text }]}>{name}</Text>
-                  <Text style={[styles.username, { color: tokens.muted }]}>/{name}</Text>
                 </View>
               </View>
               {profile?.bio != null && profile.bio.trim().length > 0 && (

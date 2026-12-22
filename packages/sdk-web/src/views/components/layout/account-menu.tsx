@@ -46,7 +46,6 @@ export default function AccountMenu({ open, onClose, onViewProfile, showViewProf
           <Avatar size={40} gradient={avatar.gradient} letter={avatar.letter} imageUrl={profile.avatarUrl} online />
           <span className="fk-account-header-labels">
             <span className="fk-account-header-name">View Profile</span>
-            <span className="fk-account-header-handle">/{username}</span>
           </span>
         </button>
       )}

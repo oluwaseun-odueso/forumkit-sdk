@@ -5,8 +5,8 @@ import * as threadService from '../services/thread';
 import * as voteService from '../services/vote';
 import * as saveService from '../services/save';
 import type { ThreadError } from '../services/thread';
-import type { HostJWTPayload } from '@forumkit/types';
-import { broadcast } from '../lib/ws-rooms';
+import type { HostJWTPayload, VoteCounts } from '@forumkit/types';
+import { publish, threadRoom, forumRoom } from '../lib/realtime';
 
 const listQuerySchema = z.object({
   tagId: z.string().uuid().optional(),
@@ -63,6 +63,12 @@ async function resolveUser(request: FastifyRequest, forumId: string): Promise<Us
       AND forum_id = ${forumId}
   `;
   return rows[0] ?? null;
+}
+
+function publishThreadVote(forumId: string, threadId: string, voteCounts: VoteCounts): void {
+  const message = { type: 'vote.updated', payload: { targetType: 'thread', targetId: threadId, voteCounts } } as const;
+  publish(forumRoom(forumId), message);
+  publish(threadRoom(threadId), message);
 }
 
 function sendSessionRequired(reply: FastifyReply): FastifyReply {
@@ -192,6 +198,7 @@ export async function threadsRoutes(app: FastifyInstance): Promise<void> {
           user.id,
           parsed.data,
         );
+        publish(forumRoom(forumId), { type: 'thread.created', payload: thread });
         return reply.status(201).send(thread);
       } catch (err: unknown) {
         // Foreign key violation — one or more tagIds don't exist in this forum
@@ -347,6 +354,7 @@ export async function threadsRoutes(app: FastifyInstance): Promise<void> {
         sendThreadError(result.code, reply);
         return;
       }
+      publish(forumRoom(forumId), { type: 'thread.updated', payload: result.value });
       return reply.status(200).send(result.value);
     },
   );
@@ -387,6 +395,7 @@ export async function threadsRoutes(app: FastifyInstance): Promise<void> {
         sendThreadError(result.code, reply);
         return;
       }
+      publish(forumRoom(forumId), { type: 'thread.deleted', payload: { threadId } });
       return reply.status(204).send();
     },
   );
@@ -483,6 +492,7 @@ export async function threadsRoutes(app: FastifyInstance): Promise<void> {
         sendThreadError(result.code, reply);
         return;
       }
+      publish(forumRoom(forumId), { type: 'thread.updated', payload: result.value });
       return reply.status(200).send(result.value);
     },
   );
@@ -517,6 +527,7 @@ export async function threadsRoutes(app: FastifyInstance): Promise<void> {
         sendThreadError(result.code, reply);
         return;
       }
+      publish(forumRoom(forumId), { type: 'thread.updated', payload: result.value });
       return reply.status(200).send(result.value);
     },
   );
@@ -549,10 +560,7 @@ export async function threadsRoutes(app: FastifyInstance): Promise<void> {
         sendVoteError(result.code, reply);
         return;
       }
-      broadcast(threadId, {
-        type: 'vote.updated',
-        payload: { targetType: 'thread', targetId: threadId, voteCounts: result.value.voteCounts },
-      });
+      publishThreadVote(forumId, threadId, result.value.voteCounts);
       return reply.status(200).send(result.value);
     },
   );
@@ -575,10 +583,7 @@ export async function threadsRoutes(app: FastifyInstance): Promise<void> {
         sendVoteError(result.code, reply);
         return;
       }
-      broadcast(threadId, {
-        type: 'vote.updated',
-        payload: { targetType: 'thread', targetId: threadId, voteCounts: result.value.voteCounts },
-      });
+      publishThreadVote(forumId, threadId, result.value.voteCounts);
       return reply.status(200).send(result.value);
     },
   );
