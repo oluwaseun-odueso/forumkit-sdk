@@ -249,6 +249,22 @@ secrets the same way as your database password, never in the app or in git.
 
 ---
 
+### Optional: secrets from Infisical
+
+Instead of putting secrets in the env file, the API can load them from an
+[Infisical](https://infisical.com) project at start-up using a machine identity.
+Set `INFISICAL_CLIENT_ID`, `INFISICAL_CLIENT_SECRET`, `INFISICAL_PROJECT_ID` and
+`INFISICAL_ENVIRONMENT` (`INFISICAL_URL` only for a self-hosted Infisical). If any of
+the four is missing, nothing changes and plain env vars are used.
+
+Loaded keys: `AUTH_VERIFY_URL`, `AUTH_VERIFY_SERVICE_TOKEN`, `HOST_PROFILE_URL`,
+`HOST_PROFILE_FIELDS`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
+`PERSPECTIVE_API_KEY`, `GIPHY_API_KEY` and the `STORAGE_S3_*` settings. They override
+the same names in the env file. `DATABASE_URL` and `FORUM_SECRET_KEY` stay in the env
+file (migrations run before the server starts). With `NODE_ENV=production`, an
+unreachable or rejecting Infisical stops the server; in development it warns and falls
+back to env vars. The container needs outbound HTTPS to Infisical.
+
 ## Environment variables
 
 All variables are documented in `.env.example`. Key ones:

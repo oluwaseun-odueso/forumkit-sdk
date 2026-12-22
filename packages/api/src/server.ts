@@ -2,6 +2,9 @@ import { loadConfig } from './config';
 import { getDb, closeDb } from './db';
 import { buildApp } from './app';
 import { startRealtimeRelay, stopRealtimeRelay } from './lib/realtime';
+import { bootstrapSecrets } from './lib/infisical';
+
+await bootstrapSecrets();
 
 const config = loadConfig();
 const db = getDb(config);
