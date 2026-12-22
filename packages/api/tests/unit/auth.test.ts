@@ -159,3 +159,25 @@ describe('requireRole', () => {
     expect(reply.statusCode).toBe(401);
   });
 });
+
+describe('authenticate — no FORUM_SECRET_KEY configured', () => {
+  const future = Math.floor(Date.now() / 1000) + 600;
+
+  it('rejects a host JWT', async () => {
+    const token = makeHostJWT({ sub: 'u', forumId: 'f', role: 'member', exp: future });
+    const req = makeRequest(token);
+    (req.server.config as { forumSecretKey: string | null }).forumSecretKey = null;
+    const reply = makeReply();
+    await authenticate(req, reply);
+    expect(reply.statusCode).toBe(401);
+  });
+
+  it('rejects a forumkit session token', async () => {
+    const token = signSessionToken({ sub: 'u', forumId: 'f', role: 'member', exp: future }, SECRET);
+    const req = makeRequest(token);
+    (req.server.config as { forumSecretKey: string | null }).forumSecretKey = null;
+    const reply = makeReply();
+    await authenticate(req, reply);
+    expect(reply.statusCode).toBe(401);
+  });
+});

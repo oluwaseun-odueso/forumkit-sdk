@@ -275,7 +275,7 @@ All variables are documented in `.env.example`. Key ones:
 |---|---|
 | `DATABASE_URL` | Direct Postgres connection string. Used for migrations only. |
 | `DATABASE_POOL_URL` | Pooled connection string. Used by the application at runtime. Falls back to `DATABASE_URL` if not set. |
-| `FORUM_SECRET_KEY` | Shared secret for signing and verifying JWTs. Must match across all API instances. |
+| `FORUM_SECRET_KEY` | Shared secret for signing and verifying JWTs. Must match across all API instances. Optional only when the host authenticates through Cognito (`COGNITO_USER_POOL_ID` + `COGNITO_CLIENT_ID`) or `AUTH_VERIFY_URL` + `AUTH_VERIFY_SERVICE_TOKEN` and its SDK uses `useHostTokenDirectly`; without it, host JWTs and ForumKit session tokens are rejected. |
 
 ### Storage (required — no local-disk fallback)
 

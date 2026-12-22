@@ -116,15 +116,17 @@ export async function authRoutes(app: FastifyInstance): Promise<void> {
         }
       }
 
-      const sessionToken = signSessionToken(
+      const { forumSecretKey } = request.server.config;
+      // No secret: a Cognito/auth-service host sends its own token on every request.
+      const sessionToken = forumSecretKey ? signSessionToken(
         {
           sub: payload.sub,
           forumId: payload.forumId,
           role: user.role as UserRole,
           exp: Math.floor(Date.now() / 1000) + request.server.config.sessionTtlMinutes * 60,
         },
-        request.server.config.forumSecretKey,
-      );
+        forumSecretKey,
+      ) : null;
 
       return reply.status(200).send({
         sessionToken,

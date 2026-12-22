@@ -16,7 +16,7 @@ import type {
 export type ThreadWithMetaData = Thread & { postCount: number; reactionCount: number };
 
 type SessionResponse = {
-  sessionToken: string;
+  sessionToken: string | null;
   userId: string;
   role: string;
   expiresIn: number;

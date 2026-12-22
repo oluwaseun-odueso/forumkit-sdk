@@ -77,7 +77,8 @@ function buildQuery(params: Record<string, string | number | boolean | undefined
 // ── Session ────────────────────────────────────────────────────────
 
 export type CreateSessionResult = {
-  sessionToken: string;
+  // Null when the server has no FORUM_SECRET_KEY (host token used directly).
+  sessionToken: string | null;
   userId: string;
   role: string;
   expiresIn: number;

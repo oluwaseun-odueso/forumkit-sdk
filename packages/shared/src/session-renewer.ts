@@ -18,7 +18,7 @@ export function decodeExp(token: string): number | null {
   }
 }
 
-export type ExchangeResult = { sessionToken: string; expiresIn: number };
+export type ExchangeResult = { sessionToken: string | null; expiresIn: number };
 
 export type SessionRenewerOptions<R extends ExchangeResult> = {
   fetchHostToken: (isRenewal: boolean) => Promise<string>;
@@ -78,6 +78,7 @@ export function createSessionRenewer<R extends ExchangeResult>(opts: SessionRene
     const result = await opts.exchange(hostToken);
     if (stopped) return null;
     const sessionToken = opts.direct ? hostToken : result.sessionToken;
+    if (!sessionToken) throw new Error('ForumKit: the server issued no session token; set useHostTokenDirectly');
     last = { hostToken, sessionToken };
     failures = 0;
     opts.onSession({ hostToken, result, sessionToken });
