@@ -171,7 +171,8 @@ async function authenticateViaCognito(
   return { ...payload, forumId };
 }
 
-function verifyHostJWT(token: string, secret: string): HostJWTPayload {
+function verifyHostJWT(token: string, secret: string | null): HostJWTPayload {
+  if (!secret) throw new Error('Host JWT verification is disabled (no FORUM_SECRET_KEY)');
   const parts = token.split('.');
   if (parts.length !== 3) throw new Error('Malformed JWT');
 
@@ -238,7 +239,7 @@ export async function authenticate(
   );
 
   if (iss === 'forumkit') {
-    const session = verifySessionToken(token, forumSecretKey);
+    const session = forumSecretKey ? verifySessionToken(token, forumSecretKey) : null;
     if (!session) {
       return reply.status(401).send({
         error: 'invalid_token',
@@ -295,7 +296,7 @@ export async function optionalAuthenticate(
   );
 
   if (iss === 'forumkit') {
-    const session = verifySessionToken(token, forumSecretKey);
+    const session = forumSecretKey ? verifySessionToken(token, forumSecretKey) : null;
     if (!session) {
       return reply.status(401).send({ error: 'invalid_token', message: 'Token is invalid or has expired', statusCode: 401 });
     }

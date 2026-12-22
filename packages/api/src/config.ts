@@ -24,7 +24,8 @@ function optionalNumber(key: string, fallback: number): number {
 export type Config = {
   databaseUrl: string;
   databasePoolUrl: string;
-  forumSecretKey: string;
+  // Null when the host authenticates through Cognito / an auth service only.
+  forumSecretKey: string | null;
   port: number;
   publicApiUrl: string;
   logLevel: string;
@@ -77,10 +78,26 @@ function loadHostProfileFields(): HostProfileFields {
 }
 
 export function loadConfig(): Config {
+  const config = buildConfig();
+  assertAuthConfigured(config);
+  return config;
+}
+
+function assertAuthConfigured(config: Config): void {
+  const cognito = Boolean(config.cognitoUserPoolId && config.cognitoClientId);
+  const authService = Boolean(config.authVerifyUrl && config.authVerifyServiceToken);
+  if (!config.forumSecretKey && !cognito && !authService) {
+    throw new Error(
+      'Set FORUM_SECRET_KEY, or configure Cognito (COGNITO_USER_POOL_ID + COGNITO_CLIENT_ID) or AUTH_VERIFY_URL + AUTH_VERIFY_SERVICE_TOKEN',
+    );
+  }
+}
+
+function buildConfig(): Config {
   return {
     databaseUrl: required('DATABASE_URL'),
     databasePoolUrl: optional('DATABASE_POOL_URL', required('DATABASE_URL')),
-    forumSecretKey: required('FORUM_SECRET_KEY'),
+    forumSecretKey: process.env['FORUM_SECRET_KEY'] || null,
     port: optionalNumber('PORT', 3000),
     publicApiUrl: optional('PUBLIC_API_URL', `http://localhost:${optionalNumber('PORT', 3000)}`),
     logLevel: optional('LOG_LEVEL', 'info'),
