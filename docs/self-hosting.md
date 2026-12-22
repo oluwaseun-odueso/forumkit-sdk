@@ -254,7 +254,7 @@ secrets the same way as your database password, never in the app or in git.
 Instead of putting secrets in the env file, the API can load them from an
 [Infisical](https://infisical.com) project at start-up using a machine identity.
 Set `INFISICAL_CLIENT_ID`, `INFISICAL_CLIENT_SECRET`, `INFISICAL_PROJECT_ID` and
-`INFISICAL_ENVIRONMENT` (`INFISICAL_URL` only for a self-hosted Infisical). If any of
+`INFISICAL_ENVIRONMENT`. If any of
 the four is missing, nothing changes and plain env vars are used.
 
 Loaded keys: `AUTH_VERIFY_URL`, `AUTH_VERIFY_SERVICE_TOKEN`, `HOST_PROFILE_URL`,

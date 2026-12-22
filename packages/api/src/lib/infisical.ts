@@ -5,7 +5,7 @@ export type InfisicalError = 'unauthorized' | 'unreachable' | 'bad_response';
 type Env = Record<string, string | undefined>;
 
 const TIMEOUT_MS = 10_000;
-const DEFAULT_URL = 'https://app.infisical.com';
+const INFISICAL_URL = 'https://app.infisical.com';
 
 // Only these keys are applied. DATABASE_URL stays in the env file because
 // migrations run before the server starts.
@@ -26,7 +26,7 @@ export const INFISICAL_ALLOWED_KEYS: readonly string[] = [
   'STORAGE_S3_SECRET_ACCESS_KEY',
 ];
 
-type Bootstrap = { url: string; clientId: string; clientSecret: string; projectId: string; environment: string };
+type Bootstrap = { clientId: string; clientSecret: string; projectId: string; environment: string };
 
 export function readBootstrap(env: Env): Bootstrap | null {
   const clientId = env['INFISICAL_CLIENT_ID'];
@@ -34,8 +34,7 @@ export function readBootstrap(env: Env): Bootstrap | null {
   const projectId = env['INFISICAL_PROJECT_ID'];
   const environment = env['INFISICAL_ENVIRONMENT'];
   if (!clientId || !clientSecret || !projectId || !environment) return null;
-  const url = (env['INFISICAL_URL'] || DEFAULT_URL).replace(/\/+$/, '');
-  return { url, clientId, clientSecret, projectId, environment };
+  return { clientId, clientSecret, projectId, environment };
 }
 
 async function request(
@@ -59,7 +58,7 @@ async function request(
 }
 
 async function login(fetchFn: typeof fetch, b: Bootstrap): Promise<Result<string, InfisicalError>> {
-  const res = await request(fetchFn, `${b.url}/api/v1/auth/universal-auth/login`, {
+  const res = await request(fetchFn, `${INFISICAL_URL}/api/v1/auth/universal-auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ clientId: b.clientId, clientSecret: b.clientSecret }),
@@ -79,7 +78,7 @@ async function fetchSecrets(
     environment: b.environment,
     secretPath: '/',
   });
-  const res = await request(fetchFn, `${b.url}/api/v3/secrets/raw?${query}`, {
+  const res = await request(fetchFn, `${INFISICAL_URL}/api/v3/secrets/raw?${query}`, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!res.ok) return res;
