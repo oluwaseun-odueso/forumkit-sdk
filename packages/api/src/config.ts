@@ -88,9 +88,34 @@ function assertAuthConfigured(config: Config): void {
   const authService = Boolean(config.authVerifyUrl && config.authVerifyServiceToken);
   if (!config.forumSecretKey && !cognito && !authService) {
     throw new Error(
-      'Set FORUM_SECRET_KEY, or configure Cognito (COGNITO_USER_POOL_ID + COGNITO_CLIENT_ID) or AUTH_VERIFY_URL + AUTH_VERIFY_SERVICE_TOKEN',
+      'Set FORUM_SECRET_KEY, or configure Cognito (COGNITO_USER_POOL_ID + COGNITO_CLIENT_ID) or AUTH_SERVICE_URL + AUTH_SERVICE_TOKEN',
     );
   }
+}
+
+function firstEnv(...keys: string[]): string | null {
+  for (const key of keys) {
+    const value = process.env[key];
+    if (value) return value;
+  }
+  return null;
+}
+
+// AUTH_VERIFY_* are the older names, still accepted.
+function authServiceUrl(): string | null {
+  const raw = firstEnv('AUTH_SERVICE_URL', 'AUTH_VERIFY_URL');
+  if (!raw) return null;
+  const url = raw.replace(/\/+$/, '');
+  let path = '';
+  try {
+    path = new URL(url).pathname;
+  } catch {
+    throw new Error('AUTH_SERVICE_URL must be a valid URL');
+  }
+  if (path && path !== '/') {
+    throw new Error('AUTH_SERVICE_URL must be a base URL with no path (the server appends /v1/session/verify)');
+  }
+  return url;
 }
 
 function buildConfig(): Config {
@@ -130,8 +155,8 @@ function buildConfig(): Config {
     // External auth service. When both are set, Cognito-issued tokens are
     // verified through it (it also maps the token to the host user id)
     // instead of directly against COGNITO_USER_POOL_ID.
-    authVerifyUrl: process.env['AUTH_VERIFY_URL']?.replace(/\/+$/, '') || null,
-    authVerifyServiceToken: process.env['AUTH_VERIFY_SERVICE_TOKEN'] || null,
+    authVerifyUrl: authServiceUrl(),
+    authVerifyServiceToken: firstEnv('AUTH_SERVICE_TOKEN', 'AUTH_VERIFY_SERVICE_TOKEN'),
     // Host profile endpoint (GET, called with the user's own access token) that
     // supplies name/picture for forums whose identity config is 'host'.
     hostProfileUrl: process.env['HOST_PROFILE_URL']?.replace(/\/+$/, '') || null,

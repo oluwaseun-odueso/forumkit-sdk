@@ -257,7 +257,7 @@ Set `INFISICAL_CLIENT_ID`, `INFISICAL_CLIENT_SECRET`, `INFISICAL_PROJECT_ID` and
 `INFISICAL_ENVIRONMENT`. If any of
 the four is missing, nothing changes and plain env vars are used.
 
-Loaded keys: `AUTH_VERIFY_URL`, `AUTH_VERIFY_SERVICE_TOKEN`, `HOST_PROFILE_URL`,
+Loaded keys: `AUTH_SERVICE_URL`, `AUTH_SERVICE_TOKEN` (the older `AUTH_VERIFY_URL` and `AUTH_VERIFY_SERVICE_TOKEN` are still accepted), `HOST_PROFILE_URL`,
 `HOST_PROFILE_FIELDS`, `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
 `PERSPECTIVE_API_KEY`, `GIPHY_API_KEY` and the `STORAGE_S3_*` settings. They override
 the same names in the env file. `DATABASE_URL` and `FORUM_SECRET_KEY` stay in the env
@@ -275,7 +275,7 @@ All variables are documented in `.env.example`. Key ones:
 |---|---|
 | `DATABASE_URL` | Direct Postgres connection string. Used for migrations only. |
 | `DATABASE_POOL_URL` | Pooled connection string. Used by the application at runtime. Falls back to `DATABASE_URL` if not set. |
-| `FORUM_SECRET_KEY` | Shared secret for signing and verifying JWTs. Must match across all API instances. Optional only when the host authenticates through Cognito (`COGNITO_USER_POOL_ID` + `COGNITO_CLIENT_ID`) or `AUTH_VERIFY_URL` + `AUTH_VERIFY_SERVICE_TOKEN` and its SDK uses `useHostTokenDirectly`; without it, host JWTs and ForumKit session tokens are rejected. |
+| `FORUM_SECRET_KEY` | Shared secret for signing and verifying JWTs. Must match across all API instances. Optional only when the host authenticates through Cognito (`COGNITO_USER_POOL_ID` + `COGNITO_CLIENT_ID`) or `AUTH_SERVICE_URL` + `AUTH_SERVICE_TOKEN` and its SDK uses `useHostTokenDirectly`; without it, host JWTs and ForumKit session tokens are rejected. |
 
 ### Storage (required — no local-disk fallback)
 
