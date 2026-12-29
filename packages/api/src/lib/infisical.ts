@@ -10,6 +10,8 @@ const INFISICAL_URL = 'https://app.infisical.com';
 // Only these keys are applied. DATABASE_URL stays in the env file because
 // migrations run before the server starts.
 export const INFISICAL_ALLOWED_KEYS: readonly string[] = [
+  'AUTH_SERVICE_URL',
+  'AUTH_SERVICE_TOKEN',
   'AUTH_VERIFY_URL',
   'AUTH_VERIFY_SERVICE_TOKEN',
   'HOST_PROFILE_URL',
